@@ -131,10 +131,36 @@ namespace VrCommand.Desktop.Video
                 if (!windows && (configured.Contains('\\') || configured.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))) configured = null;
                 else return null;
             }
-            foreach (var d in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
+            var dirs = new System.Collections.Generic.List<string>((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator));
+            if (windows)
+            {
+                // Same extra places as the Unity app: winget installs (found even before the terminal is reopened).
+                try
+                {
+                    dirs.AddRange((Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.User) ?? "").Split(Path.PathSeparator));
+                    dirs.AddRange((Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Machine) ?? "").Split(Path.PathSeparator));
+                }
+                catch { }
+                string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (!string.IsNullOrEmpty(local))
+                {
+                    dirs.Add(Path.Combine(local, "Microsoft", "WinGet", "Links"));
+                    try
+                    {
+                        string pk = Path.Combine(local, "Microsoft", "WinGet", "Packages");
+                        if (Directory.Exists(pk))
+                            foreach (var d in Directory.GetDirectories(pk, "Gyan.FFmpeg*"))
+                                dirs.AddRange(Directory.GetDirectories(d, "bin", SearchOption.AllDirectories));
+                    }
+                    catch { }
+                }
+                dirs.Add(@"C:\ffmpeg\bin");
+                dirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "ffmpeg", "bin"));
+            }
+            foreach (var d in dirs)
             {
                 if (string.IsNullOrWhiteSpace(d)) continue;
-                try { string f = Path.Combine(d.Trim().Trim('"'), exe); if (File.Exists(f)) return f; }
+                try { string f = Path.Combine(Environment.ExpandEnvironmentVariables(d.Trim().Trim('"')), exe); if (File.Exists(f)) return f; }
                 catch { }
             }
             return null;

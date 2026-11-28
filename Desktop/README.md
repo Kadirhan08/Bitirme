@@ -5,7 +5,8 @@ A lightweight Linux (x86_64 and ARM64) version of the VR app's **mouse fallback*
 Raspberry Pi 5. You can run it in a desktop window or full-screen without a desktop.
 
 The **mouse is the gaze point**. A **left click on the picture is a double blink**: it selects the QR
-code you are looking at, just as the Unity app does in its mouse-fallback mode.
+code you are looking at. This goes further than the Unity app's mouse fallback, where the mouse only
+drives the HUD buttons and selecting a QR code needs the real eye tracker.
 
 ![Desktop app: built-in QR demo source, gazed QR highlighted, drone/camera/IoT panels](docs/screenshot.png)
 
