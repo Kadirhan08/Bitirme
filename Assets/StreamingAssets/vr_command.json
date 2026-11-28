@@ -1,0 +1,62 @@
+{
+    "ffmpegPath": "ffmpeg",
+    "cameras": [
+        {
+            "id": "rpi_kamera",
+            "name": "RPi kamerası (etukendk)",
+            "url": "tcp://etukendk:5000",
+            "format": "h264",
+            "hfov": 62,
+            "extraInputArgs": ""
+        },
+        {
+            "id": "rpi_kamera_udp",
+            "name": "RPi kamerası (UDP)",
+            "url": "udp://0.0.0.0:5000?overrun_nonfatal=1&fifo_size=50000",
+            "format": "h264",
+            "hfov": 62,
+            "extraInputArgs": ""
+        }
+    ],
+    "vehicle": {
+        "enabled": true,
+        "connection": "tcp:127.0.0.1:5760",
+        "takeoffAlt": 3,
+        "speed": 1,
+        "yawRate": 0.5,
+        "moveTime": 1,
+        "intentUdpPort": 14600
+    },
+    "objects": [
+        {
+            "qr": "masa_lambasi",
+            "name": "Masa lambası",
+            "type": "udp",
+            "host": "",
+            "port": 4210,
+            "command": "toggle"
+        },
+        {
+            "qr": "rpi_kamera",
+            "name": "RPi kamerası",
+            "type": "camera",
+            "host": "",
+            "port": 0,
+            "command": "rpi_kamera"
+        }
+    ],
+    "iot": {
+        "enabled": true,
+        "hubName": "bitirme-hub",
+        "mdns": true,
+        "port": 4200,
+        "sharedKey": "vrcmd-anahtar-degistir",
+        "requireKey": true,
+        "autoAccept": false,
+        "offlineFactor": 3,
+        "removeAfterSec": 300,
+        "devicesFile": "iot_devices.json"
+    },
+    "blink": { "shortMin": -1, "shortMax": -1, "doubleWindow": -1, "closedThreshold": -1, "openThreshold": -1 },
+    "gaze": { "dwellBeforeBlink": -1, "rememberAfterLeave": -1 }
+}
