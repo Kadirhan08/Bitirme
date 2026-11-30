@@ -7,7 +7,6 @@ namespace VrCommand.Desktop
     {
         public string ConfigPath, VideoDriver, RenderDriver, Camera, FontPath, Screenshot, Connection;
         public bool Fullscreen, NoVsync, NoIdle, Help;
-        public bool View3D = true;
         public double ExitAfter;
         public int Width = 1280, Height = 720, VideoMaxWidth, MaxFps;
         public float FontSize = 17f, UiScale = 1f;
@@ -16,11 +15,12 @@ namespace VrCommand.Desktop
 
         public const string Usage =
 @"vrcommand-desktop: SDL3 + Dear ImGui desktop/Raspberry Pi version of the VR app's mouse fallback.
-The mouse is the gaze point; left click on the picture = double blink (select the QR you look at).
+The window is the headset view. The mouse is the gaze point; left click = double blink (select the QR you
+look at). Without a camera you see the passthrough: a 3D room (W A S D to walk) whose devices carry QR codes.
 
   --config PATH        vr_command.json (default: ./, next to the binary, or Assets/StreamingAssets/ in the repo)
-  --camera ID          open this camera at start (config id, or built-in: demo_qr, test_pattern)
-  --view 3d|2d         start in the 3D room (default) or the flat picture view (F2 switches)
+  --camera ID          start with this camera: a config id, or built-in demo_qr (the passthrough room,
+                       default), qr_sheet (still QR image through ffmpeg), test_pattern
   --connection ADDR    override vehicle.connection (e.g. udp:0.0.0.0:14550)
   --fullscreen         start fullscreen (F11 toggles)
   --size WxH           window size (default 1280x720)
@@ -33,7 +33,7 @@ The mouse is the gaze point; left click on the picture = double blink (select th
   --font PATH          TTF font (default: DejaVu Sans / Noto / Liberation if installed)
   --font-size PX       default 17
   --ui-scale F         scale all UI sizes (e.g. 1.5 on a small high-resolution screen)
-  --smoke SECONDS      headless self-test: demo QR source, simulated look + click, prints stats, exits 0/1
+  --smoke SECONDS      headless self-test: simulated look + click on a QR (default in the room), stats, exit 0/1
   --screenshot FILE    save the final frame (.png needs ffmpeg, .bmp always works); with --smoke or --exit-after
   --exit-after SECONDS quit after this long (with --screenshot: save it first); for scripted checks
   -h, --help";
@@ -78,13 +78,6 @@ The mouse is the gaze point; left click on the picture = double blink (select th
                         case "--smoke": o.SmokeSeconds = double.Parse(Next(), CultureInfo.InvariantCulture); break;
                         case "--screenshot": o.Screenshot = Next(); break;
                         case "--exit-after": o.ExitAfter = double.Parse(Next(), CultureInfo.InvariantCulture); break;
-                        case "--view":
-                        {
-                            string v = Next().ToLowerInvariant();
-                            if (v != "3d" && v != "2d") throw new FormatException("expected 3d or 2d");
-                            o.View3D = v == "3d";
-                            break;
-                        }
                         default: error = "unknown option: " + a; return o;
                     }
                 }

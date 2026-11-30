@@ -6,7 +6,7 @@ using static SDL.SDL3;
 namespace VrCommand.Desktop.Video
 {
     /// <summary>
-    /// Shows the newest video frame letterboxed in the window. Frames are uploaded as an SDL IYUV texture,
+    /// Shows the newest video frame as the head-locked camera panel. Frames are uploaded as an SDL IYUV texture,
     /// so the YUV→RGB conversion happens on the GPU. Also maps window pixels ↔ image pixels (for gaze/QR).
     /// </summary>
     public sealed unsafe class VideoView : IDisposable, IPictureView
@@ -17,7 +17,6 @@ namespace VrCommand.Desktop.Video
         VideoFrame front;
 
         public VideoFrame Frame => front;
-        public SDL_Texture* Texture => texture;
         public bool HasFrame => front != null;
         public long UploadedSequence { get; private set; }
         /// <summary>Destination rectangle of the image in render pixels (valid after Layout).</summary>
@@ -53,13 +52,12 @@ namespace VrCommand.Desktop.Video
             texW = texH = 0;
         }
 
-        public void Layout(Vector2 areaMin, Vector2 areaSize)
+        /// <summary>Places the image centred on <paramref name="center"/>, <paramref name="width"/> pixels wide.</summary>
+        public void LayoutCentered(Vector2 center, float width)
         {
-            if (front == null) { DestMin = areaMin; DestSize = areaSize; return; }
-            float s = Math.Min(areaSize.X / front.Width, areaSize.Y / front.Height);
-            var size = new Vector2(front.Width * s, front.Height * s);
-            DestMin = areaMin + (areaSize - size) * 0.5f;
-            DestSize = size;
+            float aspect = front == null ? 16f / 9f : (float)front.Width / front.Height;
+            DestSize = new Vector2(width, width / aspect);
+            DestMin = center - DestSize * 0.5f;
         }
 
         public void Draw()

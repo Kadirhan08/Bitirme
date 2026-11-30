@@ -24,11 +24,13 @@ namespace VrCommand.Desktop.Qr
         public float BoxMargin = 0.35f;      // gaze tolerance around the box (~1° eye-tracker error in VR)
         public float GazeHoldTime = 1.5f;    // the last gazed QR stays selectable this long (eyes close while blinking)
         public float DoubleBlinkSnap = 1.0f; // if nothing is gazed, accept the nearest QR within this many QR sizes
+        public bool ReplaceOnScan;           // desktop room: a scan lists everything in view, so it replaces the tracks
 
         sealed class Track { public QrHit Hit; public double LastSeen; }
         readonly Dictionary<string, Track> tracks = new Dictionary<string, Track>();
         readonly List<string> expired = new List<string>();
         double mergedStamp = double.NegativeInfinity;
+        double freshSeen = double.NegativeInfinity;   // LastSeen of the tracks from the latest scan
         string heldQr;
         double heldUntil;
 
@@ -46,6 +48,8 @@ namespace VrCommand.Desktop.Qr
             if (scan != null && scanStamp != mergedStamp)
             {
                 mergedStamp = scanStamp;
+                freshSeen = scanStamp;
+                if (ReplaceOnScan) tracks.Clear();
                 foreach (var q in scan) tracks[q.Text] = new Track { Hit = q, LastSeen = scanStamp };
             }
             expired.Clear();
@@ -106,6 +110,16 @@ namespace VrCommand.Desktop.Qr
             return string.IsNullOrEmpty(qr) ? null : qr;
         }
 
+        /// <summary>
+        /// Marks the QR codes of the latest scan as seen now. For a picture known not to have changed since that
+        /// scan (the passthrough room while the viewer stands still), so they do not expire between rescans.
+        /// </summary>
+        public void KeepAlive(double now)
+        {
+            foreach (var t in tracks.Values) if (t.LastSeen == freshSeen) t.LastSeen = now;
+            freshSeen = now;
+        }
+
         public bool TryGet(string text, out QrHit hit)
         {
             if (text != null && tracks.TryGetValue(text, out var t)) { hit = t.Hit; return true; }
@@ -113,6 +127,6 @@ namespace VrCommand.Desktop.Qr
             return false;
         }
 
-        public void Clear() { tracks.Clear(); Gazed = null; heldQr = null; heldUntil = 0; mergedStamp = double.NegativeInfinity; }
+        public void Clear() { tracks.Clear(); Gazed = null; heldQr = null; heldUntil = 0; mergedStamp = freshSeen = double.NegativeInfinity; }
     }
 }

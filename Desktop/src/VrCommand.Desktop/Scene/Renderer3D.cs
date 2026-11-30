@@ -38,6 +38,8 @@ namespace VrCommand.Desktop.Scene
 
         public Renderer3D(SDL_Renderer* renderer) { this.renderer = renderer; }
 
+        public SDL_Renderer* Sdl => renderer;
+
         public void Begin(Camera3D camera, Viewport vp)
         {
             Camera = camera; Viewport = vp;

@@ -2,150 +2,146 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using SDL;
-using VrCommand.Desktop.Config;
 using VrCommand.Desktop.Video;
+using ZXing;
+using ZXing.QrCode;
+using static SDL.SDL3;
 
 namespace VrCommand.Desktop.Scene
 {
     /// <summary>
-    /// The 3D room shown instead of the flat picture: floor, sky, a large screen showing the active camera
-    /// (like the Unity app's camera panel), and one cube per vr_command.json object on a table, which can be
-    /// selected directly — the desktop stand-in for looking at a device in VR.
+    /// The emulated headset passthrough (built-in camera "demo_qr"): a small room with a table, and on it one
+    /// device per QR code (every vr_command.json object, approved IoT devices that announce a QR, and one
+    /// unregistered sample). Each device carries its QR code on the front, like a sticker on a real device.
+    /// <para>
+    /// As in the Unity app, the QR codes are found by scanning the picture the user sees: the app reads the
+    /// rendered room back and hands it to the same ZXing scanner as a camera frame. So this class is also the
+    /// <see cref="IPictureView"/> for that picture: image pixels are the viewport's pixels.
+    /// </para>
     /// </summary>
-    public sealed unsafe class World3D : IPictureView
+    public sealed unsafe class World3D : IPictureView, IDisposable
     {
         public readonly Camera3D Camera = new Camera3D();
         public Viewport Viewport { get; private set; } = new Viewport(0, 0, 1280, 720);
 
-        // The video screen: centre, width; height follows the picture's aspect ratio.
-        public static readonly Vector3 ScreenCenter = new Vector3(0f, 1.75f, -3f);
-        public const float ScreenWidth = 3.2f;
-        float screenHeight = ScreenWidth * 9f / 16f;
-        int imageW = 1280, imageH = 720;
-
-        public sealed class Prop
+        public sealed class Device
         {
-            public string Label = "";
-            public ObjectEntry Entry;
-            public Vector3 Min, Max;
+            public string Qr = "", Label = "";
+            public Vector3 Min, Max;        // the device's box
+            public Vector3 QrCenter;        // centre of the QR sticker on the front (+Z) face
             public Vector4 Color;
+            internal SDL_Texture* Texture;
             public Vector3 Center => (Min + Max) * 0.5f;
         }
 
-        public readonly List<Prop> Props = new List<Prop>();
-        public Prop Hovered;
-        public readonly List<(Vector2 pos, string text, bool hot)> Labels = new List<(Vector2, string, bool)>();
+        public readonly List<Device> Devices = new List<Device>();
+        /// <summary>Changes whenever the devices change (the app rescans the room then).</summary>
+        public int Version { get; private set; }
+
+        // Room layout (metres). The viewer starts at Camera3D.StartPosition looking at the table.
+        public const float TableTop = 0.76f, TableFrontZ = -0.95f, TableBackZ = -1.55f;
+        public const float DeviceWidth = 0.40f, DeviceHeight = 0.42f, DeviceDepth = 0.16f, DeviceSpacing = 0.70f;
+        public const float DeviceFrontZ = -1.08f;
+        /// <summary>Side of the QR sticker, quiet zone included.</summary>
+        public const float QrSize = 0.36f;
+        public const int QrMargin = 2;   // modules of white border around the code (QR "quiet zone")
 
         static readonly Vector4 SkyTop = Rgb(0x0f, 0x14, 0x1f), SkyHorizon = Rgb(0x3a, 0x48, 0x5e);
         static readonly Vector4 FloorA = Rgb(0x2b, 0x31, 0x3b), FloorB = Rgb(0x33, 0x3a, 0x45);
-        static readonly Vector4 FrameColor = Rgb(0x16, 0x18, 0x1c), Pillar = Rgb(0x7d, 0x86, 0x93), Table = Rgb(0x6b, 0x4f, 0x37);
-        static readonly Vector4 ScreenOff = Rgb(0x0b, 0x0c, 0x0e), Highlight = Rgb(0xff, 0xd9, 0x40);
+        static readonly Vector4 Pillar = Rgb(0x7d, 0x86, 0x93), Table = Rgb(0x6b, 0x4f, 0x37), Unregistered = Rgb(0x8a, 0x8f, 0x99);
         static readonly Vector3 LightDir = Vector3.Normalize(new Vector3(-0.4f, 0.9f, 0.5f));
         const float FogStart = 6f, FogEnd = 26f, FloorExtent = 20f;
-        static readonly Vector3 TableMin = new Vector3(2.0f, 0.74f, -3.1f), TableMax = new Vector3(3.6f, 0.82f, -2.4f);
+        static readonly Vector4[] Palette = { Rgb(0x3d, 0x8b, 0xff), Rgb(0x2e, 0xc4, 0x8f), Rgb(0xff, 0x7a, 0x3d), Rgb(0xc2, 0x6b, 0xff), Rgb(0xff, 0x5d, 0x73) };
 
         static Vector4 Rgb(int r, int g, int b) => new Vector4(r / 255f, g / 255f, b / 255f, 1f);
 
         // Draw order bookkeeping, reused every frame (no per-frame allocations: this runs at 30–60 fps on a Pi).
-        enum ItemKind : byte { Screen, Table, Pillar }
+        enum ItemKind : byte { Table, Pillar }
         struct Item { public float Dist; public ItemKind Kind; public int Index; }
-        readonly Item[] items = new Item[2 + 4];
+        readonly Item[] items = new Item[1 + 4];
         static readonly Vector3[] PillarCentres = { new Vector3(-6, 1.5f, -9), new Vector3(-6, 1.5f, 5), new Vector3(6, 1.5f, -9), new Vector3(6, 1.5f, 5) };
         static readonly Vector3 PillarHalf = new Vector3(0.25f, 1.5f, 0.25f);
         static readonly Comparison<Item> FarFirst = (a, b) => b.Dist.CompareTo(a.Dist);
-        readonly List<Prop> sortedProps = new List<Prop>();
-        readonly Comparison<Prop> propFarFirst;
+        readonly List<Device> sorted = new List<Device>();
+        readonly Comparison<Device> deviceFarFirst;
+        readonly List<IntPtr> retired = new List<IntPtr>();
+        readonly Vert[] face = new Vert[4];
 
         public World3D()
         {
-            propFarFirst = (a, b) => Dist(b.Center).CompareTo(Dist(a.Center));
+            deviceFarFirst = (a, b) => Dist(b.Center).CompareTo(Dist(a.Center));
         }
 
-        public Vector2 ImageCenter => new Vector2(imageW * 0.5f, imageH * 0.5f);
+        public float TableHalfWidth => Math.Max(0.7f, Devices.Count * DeviceSpacing * 0.5f + 0.15f);
 
-        public void SetObjects(IEnumerable<ObjectEntry> objects)
+        /// <summary>
+        /// Puts one device per QR code on the table, in order. Does nothing if the codes are the same as now
+        /// (labels may still be updated), so it can be called whenever the source lists might have changed.
+        /// </summary>
+        public void SetQrCodes(IReadOnlyList<(string qr, string label)> codes)
         {
-            Props.Clear();
-            int i = 0;
-            var palette = new[] { Rgb(0x3d, 0x8b, 0xff), Rgb(0x2e, 0xc4, 0x8f), Rgb(0xff, 0x7a, 0x3d), Rgb(0xc2, 0x6b, 0xff), Rgb(0xff, 0x5d, 0x73) };
-            foreach (var o in objects)
+            bool same = codes.Count == Devices.Count;
+            for (int i = 0; same && i < codes.Count; i++) same = codes[i].qr == Devices[i].Qr;
+            if (same)
             {
-                float x = 2.3f + 0.45f * i;      // in a row along the table, to the right of the screen
-                Props.Add(new Prop
-                {
-                    Label = o.DisplayName, Entry = o, Color = palette[i % palette.Length],
-                    Min = new Vector3(x - 0.15f, 0.82f, -2.9f), Max = new Vector3(x + 0.15f, 1.12f, -2.6f),
-                });
-                i++;
+                for (int i = 0; i < codes.Count; i++) Devices[i].Label = codes[i].label ?? "";
+                return;
             }
+            foreach (var d in Devices) if (d.Texture != null) retired.Add((IntPtr)d.Texture);   // destroyed on the render thread
+            Devices.Clear();
+            int n = codes.Count;
+            for (int i = 0; i < n; i++)
+            {
+                float x = (i - (n - 1) * 0.5f) * DeviceSpacing;
+                var min = new Vector3(x - DeviceWidth / 2, TableTop, DeviceFrontZ - DeviceDepth);
+                var max = new Vector3(x + DeviceWidth / 2, TableTop + DeviceHeight, DeviceFrontZ);
+                bool registered = !string.IsNullOrEmpty(codes[i].label);
+                Devices.Add(new Device
+                {
+                    Qr = codes[i].qr, Label = codes[i].label ?? "", Min = min, Max = max,
+                    QrCenter = new Vector3(x, TableTop + DeviceHeight * 0.5f, DeviceFrontZ + 0.002f),
+                    Color = registered ? Palette[i % Palette.Length] : Unregistered,
+                });
+            }
+            Version++;
         }
 
         // ------------------------------------------------------------------ picture mapping
 
-        Vector3 ScreenTopLeft => ScreenCenter + new Vector3(-ScreenWidth / 2f, screenHeight / 2f, 0.01f);
-
+        /// <summary>The picture is the rendered viewport, so image pixels are viewport pixels.</summary>
         public bool WindowToImage(Vector2 window, out Vector2 image)
         {
-            image = default;
-            if (!Viewport.Contains(window)) return false;
-            var ray = Camera.RayThrough(window, Viewport);
-            float t = ray.HitPlane(ScreenTopLeft, Vector3.UnitZ);
-            if (float.IsNaN(t) || ray.Origin.Z < ScreenTopLeft.Z) return false;   // only the front face shows the picture
-            var local = ray.Origin + ray.Dir * t - ScreenTopLeft;
-            float u = local.X / ScreenWidth, v = -local.Y / screenHeight;
-            if (u < 0 || u > 1 || v < 0 || v > 1) return false;
-            image = new Vector2(u * imageW, v * imageH);
-            return true;
+            image = window - new Vector2(Viewport.X, Viewport.Y);
+            return Viewport.Contains(window);
         }
 
         public bool ImageToWindow(Vector2 image, out Vector2 window)
         {
-            window = default;
-            if (Camera.Position.Z <= ScreenTopLeft.Z) return false;   // the picture is only on the front face
-            var p = ScreenTopLeft + new Vector3(image.X / imageW * ScreenWidth, -image.Y / imageH * screenHeight, 0.005f);
-            return Camera.Project(p, Viewport, out window) && Viewport.Contains(window);
+            window = image + new Vector2(Viewport.X, Viewport.Y);
+            return Viewport.Contains(window);
         }
 
-        /// <summary>Distance along the ray to the screen (frame included, either side), or NaN if it misses.</summary>
-        float HitScreen(Ray ray)
+        /// <summary>The four corners of a device's QR sticker in window pixels (false if not fully in front of the viewer).</summary>
+        public bool ProjectQr(Device d, out Vector2 topLeft, out Vector2 topRight, out Vector2 bottomRight, out Vector2 bottomLeft)
         {
-            float t = ray.HitPlane(ScreenCenter, Vector3.UnitZ);
-            if (float.IsNaN(t)) return t;
-            var h = ray.Origin + ray.Dir * t - ScreenCenter;
-            return MathF.Abs(h.X) <= ScreenWidth / 2f + 0.06f && MathF.Abs(h.Y) <= screenHeight / 2f + 0.06f ? t : float.NaN;
-        }
-
-        /// <summary>The prop under a window point, if it is nearer than the screen.</summary>
-        public Prop PickProp(Vector2 window)
-        {
-            if (!Viewport.Contains(window)) return null;
-            var ray = Camera.RayThrough(window, Viewport);
-            Prop best = null;
-            float bestT = float.MaxValue;
-            foreach (var p in Props)
-            {
-                float t = ray.HitBox(p.Min, p.Max);
-                if (!float.IsNaN(t) && t < bestT) { bestT = t; best = p; }
-            }
-            float screenT = HitScreen(ray);
-            return best != null && !float.IsNaN(screenT) && screenT < bestT ? null : best;   // the screen hides what is behind it
+            float h = QrSize / 2;
+            var c = d.QrCenter;
+            bool ok = Camera.Project(c + new Vector3(-h, h, 0), Viewport, out topLeft);
+            ok &= Camera.Project(c + new Vector3(h, h, 0), Viewport, out topRight);
+            ok &= Camera.Project(c + new Vector3(h, -h, 0), Viewport, out bottomRight);
+            ok &= Camera.Project(c + new Vector3(-h, -h, 0), Viewport, out bottomLeft);
+            return ok && Camera.Position.Z > c.Z;
         }
 
         // ------------------------------------------------------------------ drawing
 
-        /// <summary>Call before building the UI: sets the viewport and picture size, and places the text labels.</summary>
-        public void Layout(Viewport vp, int videoW, int videoH, string screenLabel)
-        {
-            Viewport = vp;
-            if (videoW > 0 && videoH > 0) { imageW = videoW; imageH = videoH; screenHeight = ScreenWidth * videoH / videoW; }
-            Labels.Clear();
-            if (Camera.Project(ScreenTopLeft + new Vector3(ScreenWidth / 2f, 0.18f, 0f), vp, out var lp)) Labels.Add((lp, screenLabel, false));
-            foreach (var p in Props)
-                if (Camera.Project(p.Center + new Vector3(0, 0.3f, 0), vp, out var pp)) Labels.Add((pp, p.Label, p == Hovered));
-        }
+        public void Layout(Viewport vp) => Viewport = vp;
 
-        public void Draw(Renderer3D r, SDL_Texture* video)
+        public void Draw(Renderer3D r)
         {
+            foreach (var t in retired) SDL_DestroyTexture((SDL_Texture*)t);
+            retired.Clear();
+
             var vp = Viewport;
             r.Begin(Camera, vp);
 
@@ -159,19 +155,14 @@ namespace VrCommand.Desktop.Scene
             DrawFloor(r);
 
             // Everything standing on the floor, back to front by distance (convex pieces, so this is enough).
-            items[0] = new Item { Kind = ItemKind.Screen, Dist = Dist(ScreenCenter) };
-            items[1] = new Item { Kind = ItemKind.Table, Dist = Dist(new Vector3(TableMin.X + TableMax.X, 0.8f, TableMin.Z + TableMax.Z) * 0.5f) };
+            items[0] = new Item { Kind = ItemKind.Table, Dist = Dist(new Vector3(0, TableTop, (TableFrontZ + TableBackZ) * 0.5f)) };
             for (int i = 0; i < PillarCentres.Length; i++)
-                items[2 + i] = new Item { Kind = ItemKind.Pillar, Index = i, Dist = Dist(PillarCentres[i]) };
+                items[1 + i] = new Item { Kind = ItemKind.Pillar, Index = i, Dist = Dist(PillarCentres[i]) };
             Array.Sort(items, FarFirst);
             foreach (var it in items)
             {
-                switch (it.Kind)
-                {
-                    case ItemKind.Screen: DrawScreen(r, video); break;
-                    case ItemKind.Table: DrawTable(r); break;
-                    default: Box(r, PillarCentres[it.Index] - PillarHalf, PillarCentres[it.Index] + PillarHalf, Pillar); break;
-                }
+                if (it.Kind == ItemKind.Table) DrawTable(r);
+                else Box(r, PillarCentres[it.Index] - PillarHalf, PillarCentres[it.Index] + PillarHalf, Pillar);
             }
             r.End();
         }
@@ -186,7 +177,7 @@ namespace VrCommand.Desktop.Scene
 
         void DrawFloor(Renderer3D r)
         {
-            Span<Vert> q = stackalloc Vert[4];
+            var q = face;
             for (int ix = -(int)FloorExtent; ix < FloorExtent; ix++)
                 for (int iz = -(int)FloorExtent; iz < FloorExtent; iz++)
                 {
@@ -204,59 +195,96 @@ namespace VrCommand.Desktop.Scene
 
         void DrawTable(Renderer3D r)
         {
-            float right = Math.Max(TableMax.X, Props.Count > 0 ? Props[^1].Max.X + 0.15f : 0f);   // grows with the objects
-            // No depth buffer: legs first, then the top over them, then the props on top. The eye is always
+            float hw = TableHalfWidth;
+            // No depth buffer: legs first, then the top over them, then the devices on top. The eye is always
             // above the table (fixed eye height), so this order is always right.
             var leg = Table * 0.8f + new Vector4(0, 0, 0, 0.2f);
             for (int i = 0; i < 4; i++)
             {
-                float x = i < 2 ? TableMin.X + 0.1f : right - 0.1f, z = (i & 1) == 0 ? TableMin.Z + 0.1f : TableMax.Z - 0.1f;
-                Box(r, new Vector3(x - 0.04f, 0, z - 0.04f), new Vector3(x + 0.04f, TableMin.Y, z + 0.04f), leg);
+                float x = i < 2 ? -hw + 0.1f : hw - 0.1f, z = (i & 1) == 0 ? TableBackZ + 0.1f : TableFrontZ - 0.1f;
+                Box(r, new Vector3(x - 0.04f, 0, z - 0.04f), new Vector3(x + 0.04f, TableTop - 0.04f, z + 0.04f), leg);
             }
-            Box(r, TableMin, new Vector3(right, TableMax.Y, TableMax.Z), Table);
-            sortedProps.Clear();
-            sortedProps.AddRange(Props);
-            sortedProps.Sort(propFarFirst);
-            foreach (var p in sortedProps) Box(r, p.Min, p.Max, p == Hovered ? Highlight : p.Color);
+            Box(r, new Vector3(-hw, TableTop - 0.04f, TableBackZ), new Vector3(hw, TableTop, TableFrontZ), Table);
+            sorted.Clear();
+            sorted.AddRange(Devices);
+            sorted.Sort(deviceFarFirst);
+            foreach (var d in sorted)
+            {
+                Box(r, d.Min, d.Max, d.Color);
+                DrawQr(r, d);
+            }
         }
 
-        void DrawScreen(Renderer3D r, SDL_Texture* video)
+        void DrawQr(Renderer3D r, Device d)
         {
-            var c = ScreenCenter;
-            float hw = ScreenWidth / 2f, hh = screenHeight / 2f;
-            Box(r, new Vector3(-0.06f, 0, c.Z - 0.1f), new Vector3(0.06f, c.Y - hh, c.Z - 0.02f), FrameColor);          // stand
-            Box(r, new Vector3(-0.45f, 0, c.Z - 0.35f), new Vector3(0.45f, 0.03f, c.Z + 0.25f), FrameColor);               // foot
-            Box(r, new Vector3(c.X - hw - 0.06f, c.Y - hh - 0.06f, c.Z - 0.04f), new Vector3(c.X + hw + 0.06f, c.Y + hh + 0.06f, c.Z), FrameColor);
-            if (Camera.Position.Z <= c.Z) return;   // looking at the back of the screen
-            // The picture, subdivided so the affine texture mapping stays straight under perspective.
-            const int nx = 16, ny = 10;
-            var tl = ScreenTopLeft;
-            Span<Vert> q = stackalloc Vert[4];
-            var white = Vector4.One;
-            // Neighbouring pieces overlap slightly (positions and texture coordinates together, so the picture stays
+            if (Camera.Position.Z <= d.QrCenter.Z) return;   // only the front face carries the code
+            if (d.Texture == null) d.Texture = CreateQrTexture(r.Sdl, d.Qr);
+            if (d.Texture == null) return;
+            // SDL maps textures affinely per triangle: under perspective (looking down at the table) one quad would
+            // bend the module grid along its diagonal, enough to make ZXing fail. Small cells keep it straight.
+            // Neighbouring cells overlap slightly (positions and texture coordinates together, so the picture stays
             // continuous): SDL's software rasterizer leaves hairline gaps between triangles that share an edge.
-            const float overlap = 0.003f;
-            for (int j = 0; j < ny; j++)
-                for (int i = 0; i < nx; i++)
+            const int cells = 6;
+            const float overlap = 0.004f;
+            var tl = d.QrCenter + new Vector3(-QrSize / 2, QrSize / 2, 0);
+            var q = face;
+            var white = Vector4.One;
+            for (int j = 0; j < cells; j++)
+                for (int i = 0; i < cells; i++)
                 {
-                    float u0 = Math.Max(0f, (float)i / nx - overlap), u1 = Math.Min(1f, (float)(i + 1) / nx + overlap);
-                    float v0 = Math.Max(0f, (float)j / ny - overlap), v1 = Math.Min(1f, (float)(j + 1) / ny + overlap);
-                    Vector3 P(float u, float v) => tl + new Vector3(u * ScreenWidth, -v * screenHeight, 0);
-                    var col = video != null ? white : ScreenOff;
-                    q[0] = new Vert(P(u0, v0), new Vector2(u0, v0), col);
-                    q[1] = new Vert(P(u0, v1), new Vector2(u0, v1), col);
-                    q[2] = new Vert(P(u1, v1), new Vector2(u1, v1), col);
-                    q[3] = new Vert(P(u1, v0), new Vector2(u1, v0), col);
-                    r.Polygon(q, video);
+                    float u0 = Math.Max(0f, (float)i / cells - overlap), u1 = Math.Min(1f, (float)(i + 1) / cells + overlap);
+                    float v0 = Math.Max(0f, (float)j / cells - overlap), v1 = Math.Min(1f, (float)(j + 1) / cells + overlap);
+                    q[0] = new Vert(tl + new Vector3(u0 * QrSize, -v0 * QrSize, 0), new Vector2(u0, v0), white);
+                    q[1] = new Vert(tl + new Vector3(u0 * QrSize, -v1 * QrSize, 0), new Vector2(u0, v1), white);
+                    q[2] = new Vert(tl + new Vector3(u1 * QrSize, -v1 * QrSize, 0), new Vector2(u1, v1), white);
+                    q[3] = new Vert(tl + new Vector3(u1 * QrSize, -v0 * QrSize, 0), new Vector2(u1, v0), white);
+                    r.Polygon(q, d.Texture);
                 }
         }
 
-        /// <summary>Axis-aligned box with simple directional shading; back faces are skipped.</summary>
-        readonly Vert[] boxFace = new Vert[4];
+        /// <summary>
+        /// The QR code's modules (quiet zone included), one cell per module. At least version 2: version 1 has no
+        /// alignment pattern, and without it ZXing cannot undo the perspective of a code seen from above (a device
+        /// on a table), so it reads none of them from the start position. Longer texts get a larger version.
+        /// </summary>
+        public static bool[,] QrModules(string text)
+        {
+            var writer = new QRCodeWriter();
+            var hints = new Dictionary<EncodeHintType, object> { [EncodeHintType.MARGIN] = QrMargin, [EncodeHintType.QR_VERSION] = 2 };
+            ZXing.Common.BitMatrix m;
+            try { m = writer.encode(text, BarcodeFormat.QR_CODE, 0, 0, hints); }
+            catch (WriterException)   // too long for version 2
+            {
+                hints.Remove(EncodeHintType.QR_VERSION);
+                m = writer.encode(text, BarcodeFormat.QR_CODE, 0, 0, hints);
+            }
+            var cells = new bool[m.Width, m.Height];
+            for (int y = 0; y < m.Height; y++)
+                for (int x = 0; x < m.Width; x++) cells[x, y] = m[x, y];
+            return cells;
+        }
 
+        /// <summary>QR code as a texture with one texel per module (sampled with nearest filtering, so edges stay sharp).</summary>
+        static SDL_Texture* CreateQrTexture(SDL_Renderer* renderer, string text)
+        {
+            bool[,] cells;
+            try { cells = QrModules(text); }
+            catch (Exception e) { Util.Log.Warn($"[3B] QR üretilemedi ({text}): {e.Message}"); return null; }
+            int w = cells.GetLength(0), h = cells.GetLength(1);
+            var px = new uint[w * h];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++) px[y * w + x] = cells[x, y] ? 0xFF141414u : 0xFFF4F4F4u;
+            var tex = SDL_CreateTexture(renderer, SDL_PixelFormat.SDL_PIXELFORMAT_XRGB8888, SDL_TextureAccess.SDL_TEXTUREACCESS_STATIC, w, h);
+            if (tex == null) return null;
+            SDL_SetTextureScaleMode(tex, SDL_ScaleMode.SDL_SCALEMODE_NEAREST);
+            fixed (uint* p = px) SDL_UpdateTexture(tex, null, (IntPtr)p, w * 4);
+            return tex;
+        }
+
+        /// <summary>Axis-aligned box with simple directional shading; back faces are skipped.</summary>
         void Box(Renderer3D r, Vector3 min, Vector3 max, Vector4 color)
         {
-            var q = boxFace;
+            var q = face;
             var eye = Camera.Position;
             void Face(Vector3 n, Vector3 a, Vector3 b, Vector3 c, Vector3 d)
             {
@@ -275,6 +303,14 @@ namespace VrCommand.Desktop.Scene
             Face(-Vector3.UnitZ, P(x0, y0, z0), P(x0, y1, z0), P(x1, y1, z0), P(x1, y0, z0));
             Face(Vector3.UnitX, P(x1, y0, z0), P(x1, y1, z0), P(x1, y1, z1), P(x1, y0, z1));
             Face(-Vector3.UnitX, P(x0, y0, z0), P(x0, y0, z1), P(x0, y1, z1), P(x0, y1, z0));
+        }
+
+        /// <summary>Frees the QR textures (call while the renderer still exists).</summary>
+        public void Dispose()
+        {
+            foreach (var t in retired) SDL_DestroyTexture((SDL_Texture*)t);
+            retired.Clear();
+            foreach (var d in Devices) if (d.Texture != null) { SDL_DestroyTexture(d.Texture); d.Texture = null; }
         }
     }
 }

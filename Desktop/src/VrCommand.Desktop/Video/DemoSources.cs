@@ -9,23 +9,34 @@ using ZXing.QrCode;
 namespace VrCommand.Desktop.Video
 {
     /// <summary>
-    /// Built-in sources that need no camera: a still image with one QR code per configured object (to try the
-    /// look-and-click flow anywhere) and ffmpeg's moving test pattern (to check decode/render frame rate).
+    /// Built-in sources that need no camera:
+    /// <list type="bullet">
+    /// <item><c>demo_qr</c> (the default): the emulated headset passthrough, a 3D room whose devices carry QR
+    /// codes (Scene/World3D). Drawn by the app itself, not ffmpeg.</item>
+    /// <item><c>qr_sheet</c>: a still image with one QR code per configured object, played through ffmpeg like a
+    /// real camera (shown as the head-locked camera panel).</item>
+    /// <item><c>test_pattern</c>: ffmpeg's moving test pattern, to check the decode/render frame rate.</item>
+    /// </list>
     /// </summary>
     public static class DemoSources
     {
-        public const string QrId = "demo_qr", PatternId = "test_pattern";
+        public const string QrId = "demo_qr", SheetId = "qr_sheet", PatternId = "test_pattern";
+        /// <summary>Camera format of the built-in room: no ffmpeg, the app draws it.</summary>
+        public const string RoomFormat = "room";
         public const string UnregisteredQr = "kayitsiz_ornek";
 
         public static CameraEntry[] Create(AppConfigData cfg)
         {
-            var list = new List<CameraEntry>();
+            var list = new List<CameraEntry>
+            {
+                new CameraEntry { id = QrId, name = "Passthrough: sanal oda + QR (demo_qr)", format = RoomFormat, url = "", builtIn = true },
+            };
             try
             {
-                string path = WriteQrImage(cfg, Path.Combine(Path.GetTempPath(), "vrcommand-desktop", "demo_qr.pgm"));
+                string path = WriteQrImage(cfg, Path.Combine(Path.GetTempPath(), "vrcommand-desktop", "qr_sheet.pgm"));
                 list.Add(new CameraEntry
                 {
-                    id = QrId, name = "Demo: QR kodları (yerleşik)", url = path, format = "image2",
+                    id = SheetId, name = "QR kağıdı (yerleşik görüntü)", url = path, format = "image2",
                     extraInputArgs = "-re -loop 1 -framerate 10", builtIn = true,
                 });
             }

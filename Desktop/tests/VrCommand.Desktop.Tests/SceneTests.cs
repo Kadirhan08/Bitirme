@@ -13,7 +13,7 @@ namespace VrCommand.Desktop.Tests
         [Fact]
         public void CentreOfViewportLooksStraightAhead()
         {
-            var cam = new Camera3D();
+            var cam = new Camera3D { Pitch = 0f };
             var ray = cam.RayThrough(new Vector2(640, 30 + 345), Vp);
             Assert.True(Vector3.Distance(ray.Dir, new Vector3(0, 0, -1)) < 1e-4f);
             Assert.True(cam.Project(cam.Position + new Vector3(0, 0, -5), Vp, out var s));
@@ -43,7 +43,8 @@ namespace VrCommand.Desktop.Tests
             for (int i = 0; i < 5; i++) cam.Move(0.1f, 0, 0, turn: 1, look: 0, run: false);                  // Q turns left
             Assert.True(cam.Forward.X < -0.5f);
             cam.Move(10f, 0, 0, 0, look: 1, run: false);                              // huge dt is clamped to 0.1 s
-            Assert.InRange(cam.Pitch, 0.1f * Camera3D.LookRate - 1e-4f, 0.1f * Camera3D.LookRate + 1e-4f);
+            float pitch = Camera3D.StartPitch + 0.1f * Camera3D.LookRate;
+            Assert.InRange(cam.Pitch, pitch - 1e-4f, pitch + 1e-4f);
             for (int i = 0; i < 200; i++) cam.Move(0.1f, 1, 0, 0, 0, run: true);
             Assert.InRange(cam.Position.X, -Camera3D.Bounds, Camera3D.Bounds);       // cannot leave the room
             Assert.False(cam.Move(0.1f, 0, 0, 0, 0, false));
@@ -69,46 +70,64 @@ namespace VrCommand.Desktop.Tests
 
     public class World3DTests
     {
+        static readonly Viewport Vp = new Viewport(0, 30, 1280, 690);
+
         static World3D MakeWorld()
         {
             var w = new World3D();
-            w.SetObjects(new[] { new ObjectEntry { qr = "masa_lambasi", name = "Masa lambası" }, new ObjectEntry { qr = "kpi5_kamera", name = "Pi 5" } });
-            w.Layout(new Viewport(0, 30, 1280, 690), 1280, 720, "test");
+            w.SetQrCodes(new[] { ("masa_lambasi", "Masa lambası"), ("kpi5_kamera", "Pi 5"), ("rpi_kamera", "RPi"), ("kayitsiz_ornek", "") });
+            w.Layout(Vp);
             return w;
         }
 
         [Fact]
-        public void ScreenPixelsRoundTripThroughTheView()
+        public void PictureIsTheRenderedViewport()
         {
             var w = MakeWorld();
-            foreach (var img in new[] { new Vector2(640, 360), new Vector2(100, 80), new Vector2(1200, 700) })
+            Assert.True(w.WindowToImage(new Vector2(100, 130), out var img));
+            Assert.Equal(new Vector2(100, 100), img);
+            Assert.True(w.ImageToWindow(img, out var back));
+            Assert.Equal(new Vector2(100, 130), back);
+            Assert.False(w.WindowToImage(new Vector2(100, 10), out _));                // menu bar, above the view
+        }
+
+        [Fact]
+        public void EveryQrIsInViewAndLargeEnoughToReadFromTheStart()
+        {
+            var w = MakeWorld();
+            foreach (var d in w.Devices)
             {
-                Assert.True(w.ImageToWindow(img, out var win));
-                Assert.True(w.WindowToImage(win, out var back));
-                Assert.True(Vector2.Distance(img, back) < 1.5f, $"{img} → {win} → {back}");
+                Assert.True(w.ProjectQr(d, out var tl, out var tr, out var br, out var bl), d.Qr);
+                foreach (var p in new[] { tl, tr, br, bl }) Assert.True(Vp.Contains(p), $"{d.Qr} corner {p} off screen");
+                int modules = World3D.QrModules(d.Qr).GetLength(0);
+                float pxPerModule = Vector2.Distance(tl, tr) / modules;
+                Assert.True(pxPerModule >= 3f, $"{d.Qr}: {pxPerModule:F1} px per module");   // ZXing needs ~2–3
             }
         }
 
         [Fact]
-        public void PictureIsNotHitFromBehindOrOffScreen()
+        public void QrIsOnlyOnTheFrontOfADevice()
         {
             var w = MakeWorld();
-            Assert.False(w.WindowToImage(new Vector2(5, 700), out _));                 // floor, not the screen
-            w.Camera.Position = new Vector3(0, 1.6f, -6f);
-            w.Camera.Yaw = MathF.PI;                                                   // behind the screen, facing it
-            w.Layout(new Viewport(0, 30, 1280, 690), 1280, 720, "test");
-            Assert.False(w.WindowToImage(new Vector2(640, 375), out _));
+            w.Camera.Position = new Vector3(0, 1.6f, -4f);
+            w.Camera.Yaw = MathF.PI;                                                   // behind the table, facing it
+            Assert.False(w.ProjectQr(w.Devices[0], out _, out _, out _, out _));
         }
 
         [Fact]
-        public void PropsCanBePickedAndAreLabelled()
+        public void SameCodesKeepTheRoomNewCodesRebuildIt()
         {
             var w = MakeWorld();
-            var prop = w.Props[0];
-            Assert.True(w.Camera.Project(prop.Center, w.Viewport, out var at));
-            Assert.Same(prop, w.PickProp(at));
-            Assert.Null(w.PickProp(new Vector2(640, 100)));                            // sky
-            Assert.Contains(w.Labels, l => l.text == "Masa lambası");
+            int v = w.Version;
+            float table = w.TableHalfWidth;
+            w.SetQrCodes(new[] { ("masa_lambasi", "Lamba"), ("kpi5_kamera", "Pi 5"), ("rpi_kamera", "RPi"), ("kayitsiz_ornek", "") });
+            Assert.Equal(v, w.Version);                                                 // same codes: no rescan needed
+            Assert.Equal("Lamba", w.Devices[0].Label);
+            w.SetQrCodes(new[] { ("masa_lambasi", "Lamba"), ("kpi5_kamera", "Pi 5"), ("rpi_kamera", "RPi"), ("sahte_lamba", "Sahte lamba"), ("kayitsiz_ornek", "") });
+            Assert.NotEqual(v, w.Version);
+            Assert.Equal(5, w.Devices.Count);
+            Assert.True(w.TableHalfWidth > table);                                      // the table grows with the devices
+            Assert.Equal(0f, (w.Devices[0].Center.X + w.Devices[^1].Center.X) / 2f, 3); // centred in front of the viewer
         }
     }
 }

@@ -3,8 +3,9 @@ using System.Numerics;
 namespace VrCommand.Desktop.Video
 {
     /// <summary>
-    /// Where the camera picture is on screen, as a mapping between window pixels and image pixels.
-    /// The flat 2D view and the 3D room both implement it, so gaze, QR outlines and the self-test work in either.
+    /// Where the scanned picture is on screen, as a mapping between window pixels and image pixels.
+    /// The camera panel (VideoView) and the passthrough room (World3D) both implement it, so gaze, QR outlines
+    /// and the self-test work in either.
     /// </summary>
     public interface IPictureView
     {

@@ -13,9 +13,11 @@ namespace VrCommand.Desktop.Scene
         public const float EyeHeight = 1.6f, WalkSpeed = 2.2f, RunFactor = 2.5f;
         public const float TurnRate = 1.6f, LookRate = 1.2f, MouseSensitivity = 0.0045f;
         public const float MaxPitch = 1.45f, Bounds = 18f;
+        /// <summary>Slightly down, at the table in front of the start position.</summary>
+        public const float StartPitch = -0.3f;
 
         public Vector3 Position = StartPosition;
-        public float Yaw, Pitch;
+        public float Yaw, Pitch = StartPitch;
         public float FovY = 60f * MathF.PI / 180f;
         public float Near = 0.05f;
 
@@ -25,7 +27,7 @@ namespace VrCommand.Desktop.Scene
         public Vector3 Up => Vector3.Cross(Right, Forward);
         public Matrix4x4 View => Matrix4x4.CreateLookAt(Position, Position + Forward, Vector3.UnitY);
 
-        public void Reset() { Position = StartPosition; Yaw = 0f; Pitch = 0f; }
+        public void Reset() { Position = StartPosition; Yaw = 0f; Pitch = StartPitch; }
 
         /// <summary>Keyboard movement for one frame. Axes are -1..1. Returns true if the camera moved.</summary>
         public bool Move(float dt, float forward, float strafe, float turn, float look, bool run)

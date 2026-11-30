@@ -128,6 +128,37 @@ namespace VrCommand.Desktop.Tests
         }
 
         [Fact]
+        public void TilePassReadsCodesStandingSideBySide()
+        {
+            // Devices in a row seen from above, as in the passthrough room: each code a keystoned quad (top edge
+            // narrower, sides leaning). ZXing's multi-code pass alone misses some of these.
+            const int w = 1280, h = 400, size = 120, gap = 110;
+            var luma = Enumerable.Repeat((byte)90, w * h).ToArray();
+            var texts = new[] { "masa_lambasi", "rpi_kamera", "kpi5_kamera", "kayitsiz_ornek" };
+            for (int i = 0; i < texts.Length; i++)
+            {
+                var m = VrCommand.Desktop.Scene.World3D.QrModules(texts[i]);
+                int n = m.GetLength(0);
+                float left = 60 + i * (size + gap), lean = (i - 1.5f) * 8f, top = 130;
+                for (int y = 0; y < size; y++)
+                    for (int x = -20; x < size + 20; x++)
+                    {
+                        float v = (float)y / size;
+                        float rowW = size * (0.9f + 0.1f * v);                   // keystone: narrower at the top
+                        float rowX = left + (size - rowW) / 2 + lean * (1 - v);  // and leaning
+                        float u = (x + left - rowX) / rowW;
+                        if (u < 0 || u >= 1) continue;
+                        int px = (int)(left + x), py = (int)(top + y);
+                        luma[py * w + px] = m[(int)(u * n), (int)(v * n)] ? (byte)20 : (byte)244;
+                    }
+            }
+            var plain = new QrScanner { TilePass = false }.ScanNow(luma, w, h, null);
+            var withTiles = new QrScanner { TileEvery = 1 }.ScanNow(luma, w, h, null);
+            Assert.True(plain.Length < texts.Length, $"multi-code pass alone read all: {plain.Length}");   // the case the tiles exist for
+            Assert.Equal(texts.OrderBy(s => s), withTiles.Select(x => x.Text).OrderBy(s => s));
+        }
+
+        [Fact]
         public void ZoomAroundGazeFindsCodeTooSmallForFullFrame()
         {
             // ~1.8 px per module: below what ZXing reads in the full frame, readable after the 3x zoom pass.
