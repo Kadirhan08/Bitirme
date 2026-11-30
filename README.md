@@ -33,7 +33,7 @@ drone/IoT kodunu kullanır:
 | Çift kırpma | Gözler | Görüntüye sol tık |
 | Klasör | `Assets/` (Unity 2022.3.32f1) | `Desktop/` ([ayrıntılı belge](Desktop/README.md)) |
 
-> **Unity'de gözlük yoksa:** iki saniye göz verisi gelmezse fare HUD düğmelerine (Kameralar, Drone, IoT)
+> **Unity'de gözlük yoksa:** göz verisi hiç gelmemişse hemen, kesilirse iki saniye sonra fare HUD düğmelerine (Kameralar, Drone, IoT)
 > bakmanın yerine geçer ve sol tık çift kırpma sayılır. **QR seçimi ise gerçek göz izleyici ister.** Gözlüksüz
 > tam deneme için SDL uygulamasını kullanın; orada fare QR kodlarını da seçer.
 
@@ -97,10 +97,11 @@ değerini değiştirin** ve ESP32'lerdeki `IOT_KEY` ile aynı yapın; depodaki d
 2. Çalıştırın (PowerShell, depo klasöründe):
    ```powershell
    cd Desktop
-   dotnet run --project src\VrCommand.Desktop -- --camera demo_qr
+   dotnet run --project src\VrCommand.Desktop
    ```
-   `demo_qr` yerleşik bir kaynaktır: her ayarlı nesne için bir QR kodu içeren bir resim. Kamerasız deneme
-   için kullanılır. Kendi kameranız için `--camera rpi_kamera` gibi `vr_command.json`'daki kimliği verin.
+   Kamera vermezseniz uygulama yerleşik `demo_qr` ile açılır: gözlüğü takmışsınız gibi sanal bir oda. Masadaki
+   her cihazın önünde bir QR kodu var. Kendi kameranız için `--camera rpi_kamera` gibi `vr_command.json`'daki
+   kimliği verin.
 3. .NET kurulu olmayan bir bilgisayar için tek klasörlük paket:
    ```powershell
    dotnet publish src\VrCommand.Desktop -c Release -r win-x64 --self-contained -o out\win-x64
@@ -112,12 +113,22 @@ değerini değiştirin** ve ESP32'lerdeki `IOT_KEY` ile aynı yapın; depodaki d
 
 | Girdi | İşlev |
 |---|---|
-| Fare görüntünün üstünde | Bakış (QR üstünde sarıya döner) |
-| Sol tık / `B` | Çift kırpma: bakılan QR'ın eylemini çalıştır |
-| `V` / `H` | Kamerayı kapat |
+| Fare | Bakış (QR üstünde sarıya döner) |
+| Sol tık / `B` | Çift kırpma: bakılan QR'ın eylemini çalıştır (bırakınca; çift tık tek sayılır) |
+| Sol tık / `B` 1,5–2,5 s basılı | Uzun kırpma: kameradan passthrough'a dön |
+| `V` / `H` | Kamerayı kapat, passthrough'a (sanal oda) dön |
+| `W` `A` `S` `D`, `Q`/`E`, `R`/`F`, sağ tık sürükle | Odada yürü, dön, yukarı/aşağı bak, etrafa bak (`Shift` koş, `C` başa dön) |
+| `I` | Kamera panelinin çevresi: siyah ya da Unity'nin varsayılan gökyüzü (Unity `immersive`) |
 | `Tab` | Telemetri |
 | `T` `L` `Boşluk` oklar `PgUp`/`PgDn` `Z`/`X` | Drone komutları (Drone panelinden kapatılabilir) |
 | `F11` / `F12` / `Ctrl+Q` | Tam ekran / ekran görüntüsü / çıkış |
+
+Pencere, Unity uygulamasındaki gibi gözlüğün görüşüdür. Kamera açık değilken **passthrough** görünür. Masaüstünde
+gözlük kamerası olmadığı için bu, 3B bir odadır (`demo_qr`): masada her `vr_command.json` nesnesi, QR kodu
+bildiren her onaylı IoT cihazı ve bir kayıtsız örnek için QR kodlu bir cihaz durur. Uygulama, Unity'nin gözlük kamerasını
+taradığı gibi bu görüntüyü tarar: yürüyün, QR'a bakın, tıklayın. Bir kamera açıldığında (menüden ya da
+`camera` türündeki bir nesnenin QR'ına bakıp tıklayarak) görüntüsü Unity'deki gibi **kafaya sabit** bir
+panelde, kameranın gerçek görüş açısı (`hfov`) kadar geniş ve çevresi siyah gösterilir.
 
 Tüm seçenekler için `--help`.
 
@@ -132,7 +143,7 @@ Tüm seçenekler için `--help`.
 sudo apt install dotnet-sdk-8.0 ffmpeg git-lfs
 git lfs install && git clone https://github.com/Kadirhan08/Bitirme.git
 cd Bitirme/Desktop
-dotnet run --project src/VrCommand.Desktop -- --camera demo_qr
+dotnet run --project src/VrCommand.Desktop
 ```
 
 **Raspberry Pi 5** (64-bit Raspberry Pi OS):
@@ -143,8 +154,9 @@ dotnet run --project src/VrCommand.Desktop -- --camera demo_qr
    ./scripts/publish.sh          # → out/linux-arm64/ (.NET gerekmez, ~90 MB)
    ```
    ImGui'nin ARM64 kütüphanesini de derler. PC'de `g++-aarch64-linux-gnu`, Pi'de `g++` gerekir.
-2. `out/linux-arm64/` klasörünü Pi'ye kopyalayın. Pi'de `sudo apt install ffmpeg fonts-dejavu-core`
-   (genelde zaten kuruludur).
+2. `out/linux-arm64/` klasörünü Pi'ye kopyalayın. Pi'de `sudo apt install ffmpeg fonts-dejavu-core libegl1 libgles2`.
+   Masaüstü olmayan Raspberry Pi OS'ta `libegl1` ve `libgles2` (GPU ile çizim) genelde eksiktir; yoksa uygulama
+   yazılımla çizer, çalışır ama daha yavaştır.
 3. Çalıştırın:
    ```bash
    ./vrcommand-desktop                    # masaüstünde pencere (Wayland/X11)
@@ -156,8 +168,8 @@ dotnet run --project src/VrCommand.Desktop -- --camera demo_qr
 **Performans:** Pi 5'te donanımsal H.264 çözücü yok; video CPU'da çözülür. Kameradan 1080p yerine **720p**
 göndermek en etkili iyileştirmedir. Ayrıntılar: [Desktop/README.md](Desktop/README.md).
 
-> Pi için derleme, ARM64 emülasyonunda uçtan uca test edildi; **gerçek bir Raspberry Pi'de henüz
-> denenmedi**.
+> Uygulama gerçek bir **Raspberry Pi 5**'te sanal odada ve canlı kamerayla çalıştırıldı (yazılım çizici:
+> kamera paneli ~47 kare/s, QR taraması ~20 ms). GPU ile çizim ve `kmsdrm` modu henüz Pi'de denenmedi.
 
 #### Unity arayüzü
 
@@ -173,7 +185,9 @@ kullanın.
   kendisi kullanır: `vehicle.connection`'ı simülatörün açtığı başka bir porta ayarlayın.
 - **Sahte IoT cihazı:** `python3 Desktop/tools/fake_iot_device.py`. Hub'a imzalı bir "lamba" tanıtır; iki
   arayüzde de onaylayıp kontrol edebilirsiniz.
-- **Testler:** `cd Desktop && dotnet test` (24 test). Ekransız uçtan uca kontrol:
+- **Raspberry Pi USB kamera:** `Desktop/tools/pi-camera-stream.sh` webcam'i TCP 5000'den yayınlar; ayarlarda
+  `kpi5_kamera` olarak kayıtlı. Ayrıntılar: [Desktop/README.md](Desktop/README.md#raspberry-pi-usb-camera).
+- **Testler:** `cd Desktop && dotnet test` (47 test). Ekransız uçtan uca kontrol:
   `dotnet run --project src/VrCommand.Desktop -- --smoke 30`
 
 ---
@@ -207,7 +221,7 @@ The project has **two interfaces**. Both use the same config file
 | Double blink | Eyes | Left click on the picture |
 | Folder | `Assets/` (Unity 2022.3.32f1) | `Desktop/` ([detailed docs](Desktop/README.md)) |
 
-> **Unity without a headset:** after two seconds without eye data, the mouse stands in for gaze on the HUD
+> **Unity without a headset:** at once if no eye data ever arrived, or two seconds after it stops, the mouse stands in for gaze on the HUD
 > buttons (Cameras, Drone, IoT) and a left click counts as a double blink. **Selecting a QR code still needs
 > the real eye tracker.** For full testing without a headset, use the SDL app, where the mouse selects QR
 > codes too.
@@ -272,10 +286,11 @@ same value as `IOT_KEY` on the ESP32s; the value in the repo is only a placehold
 2. Run it (PowerShell, in the repository folder):
    ```powershell
    cd Desktop
-   dotnet run --project src\VrCommand.Desktop -- --camera demo_qr
+   dotnet run --project src\VrCommand.Desktop
    ```
-   `demo_qr` is a built-in source: an image with one QR code per configured object, for trying it without a
-   camera. For your own camera, pass its id from `vr_command.json`, e.g. `--camera rpi_kamera`.
+   Without a camera the app opens the built-in `demo_qr`: a virtual room, as if you had the headset on, where
+   every device on the table carries a QR code. For your own camera, pass its id from `vr_command.json`, e.g.
+   `--camera rpi_kamera`.
 3. A single-folder package for a PC without .NET:
    ```powershell
    dotnet publish src\VrCommand.Desktop -c Release -r win-x64 --self-contained -o out\win-x64
@@ -287,12 +302,22 @@ same value as `IOT_KEY` on the ESP32s; the value in the repo is only a placehold
 
 | Input | Action |
 |---|---|
-| Mouse over the picture | Gaze (turns yellow on a QR) |
-| Left click / `B` | Double blink: run the gazed QR's action |
-| `V` / `H` | Close the camera |
+| Mouse | Gaze (turns yellow on a QR) |
+| Left click / `B` | Double blink: run the gazed QR's action (on release; a double-click counts once) |
+| Hold left click / `B` 1.5–2.5 s | Long blink: from a camera back to the passthrough |
+| `V` / `H` | Close the camera, back to the passthrough (virtual room) |
+| `W` `A` `S` `D`, `Q`/`E`, `R`/`F`, right-drag | Walk, turn, look up/down, look around in the room (`Shift` runs, `C` resets) |
+| `I` | Around the camera panel: black, or Unity's default skybox (Unity `immersive`) |
 | `Tab` | Telemetry |
 | `T` `L` `Space` arrows `PgUp`/`PgDn` `Z`/`X` | Drone commands (can be turned off in the Drone panel) |
 | `F11` / `F12` / `Ctrl+Q` | Fullscreen / screenshot / quit |
+
+The window is the headset view, as in the Unity app. With no camera open you see the **passthrough**. The
+desktop has no headset camera, so this is a 3D room (`demo_qr`): on its table stands one QR-coded device for
+every `vr_command.json` object, every approved IoT device that announces a QR code, and one unregistered sample. The app scans this
+picture the way the Unity app scans the headset camera: walk up, look at a QR, click. When a camera is opened
+(from the menu, or by looking at the QR of a `camera` object and clicking), its picture is shown as in Unity: a
+**head-locked** panel as wide as the camera's real field of view (`hfov`), with black around it.
 
 Run `--help` for all options.
 
@@ -307,7 +332,7 @@ Run `--help` for all options.
 sudo apt install dotnet-sdk-8.0 ffmpeg git-lfs
 git lfs install && git clone https://github.com/Kadirhan08/Bitirme.git
 cd Bitirme/Desktop
-dotnet run --project src/VrCommand.Desktop -- --camera demo_qr
+dotnet run --project src/VrCommand.Desktop
 ```
 
 **Raspberry Pi 5** (64-bit Raspberry Pi OS):
@@ -318,8 +343,9 @@ dotnet run --project src/VrCommand.Desktop -- --camera demo_qr
    ./scripts/publish.sh          # → out/linux-arm64/ (no .NET needed, ~90 MB)
    ```
    This also builds ImGui's ARM64 library. It needs `g++-aarch64-linux-gnu` on a PC, or `g++` on the Pi.
-2. Copy `out/linux-arm64/` to the Pi. On the Pi, `sudo apt install ffmpeg fonts-dejavu-core` (usually
-   already installed).
+2. Copy `out/linux-arm64/` to the Pi. On the Pi, `sudo apt install ffmpeg fonts-dejavu-core libegl1 libgles2`.
+   Raspberry Pi OS without a desktop usually lacks `libegl1` and `libgles2` (GPU drawing); without them the app
+   draws in software, which works but is slower.
 3. Run it:
    ```bash
    ./vrcommand-desktop                    # in a desktop window (Wayland/X11)
@@ -331,7 +357,9 @@ dotnet run --project src/VrCommand.Desktop -- --camera demo_qr
 **Performance:** the Pi 5 has no hardware H.264 decoder, so video is decoded on the CPU. Sending **720p**
 instead of 1080p from the camera is the most effective improvement. Details: [Desktop/README.md](Desktop/README.md).
 
-> The Pi build has been tested end to end under ARM64 emulation, but **not on a physical Raspberry Pi yet**.
+> The app has run on a real **Raspberry Pi 5** in the virtual room and with the live camera (software renderer:
+> camera panel about 47 frames/s, QR scans about 20 ms). GPU drawing and `kmsdrm` mode have not been tried on
+> the Pi yet.
 
 #### Unity interface
 
@@ -346,5 +374,7 @@ this is untested and the project's native plugins are Windows builds. Use the SD
   takes port 5760: set `vehicle.connection` to another port that the simulator opens.
 - **Fake IoT device:** `python3 Desktop/tools/fake_iot_device.py` announces a signed "lamp" to the hub, which
   you can approve and control from either interface.
-- **Tests:** `cd Desktop && dotnet test` (24 tests). Headless end-to-end check:
+- **Raspberry Pi USB camera:** `Desktop/tools/pi-camera-stream.sh` streams the webcam on TCP 5000; it is in the
+  config as `kpi5_kamera`. Details: [Desktop/README.md](Desktop/README.md#raspberry-pi-usb-camera).
+- **Tests:** `cd Desktop && dotnet test` (47 tests). Headless end-to-end check:
   `dotnet run --project src/VrCommand.Desktop -- --smoke 30`

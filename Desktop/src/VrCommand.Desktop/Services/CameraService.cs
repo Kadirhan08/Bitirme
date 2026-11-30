@@ -7,15 +7,21 @@ using VrCommand.Desktop.Video;
 namespace VrCommand.Desktop.Services
 {
     /// <summary>
-    /// Which video source is on screen (port of CameraMenu's source handling). The desktop has no headset
-    /// passthrough, so "Passthrough" becomes "no picture"; a USB webcam can be added as a camera with
-    /// format "v4l2" and url "/dev/video0".
+    /// Which video source is on screen (port of CameraMenu's source handling). With no remote camera open the
+    /// user sees the "passthrough", as in the Unity app; the desktop has no headset camera, so passthrough is
+    /// the built-in 3D room (<c>demo_qr</c>). A USB webcam can be added as a camera with format "v4l2" and url
+    /// "/dev/video0".
     /// </summary>
     public sealed class CameraService : IDisposable
     {
         public readonly List<CameraEntry> Entries = new List<CameraEntry>();
         public FfmpegVideoSource Source { get; private set; }
-        public CameraEntry Active { get; private set; }
+        CameraEntry active;
+        /// <summary>The remote camera on screen, or the passthrough room when none is.</summary>
+        public CameraEntry Active => active ?? Room;
+        /// <summary>The built-in passthrough room (demo_qr).</summary>
+        public CameraEntry Room { get; private set; } = new CameraEntry { id = DemoSources.QrId, name = "Passthrough", format = DemoSources.RoomFormat, builtIn = true };
+        public bool ShowingRoom => Source == null;
         public int MaxWidth;
         public Action FrameArrived;
         public event Action<string, bool> Message;
@@ -25,7 +31,10 @@ namespace VrCommand.Desktop.Services
             Entries.Clear();
             Entries.AddRange(cfg.cameras);
             Entries.AddRange(DemoSources.Create(cfg));
+            Room = Entries.Find(IsRoom) ?? Room;
         }
+
+        public static bool IsRoom(CameraEntry c) => c != null && c.format == DemoSources.RoomFormat;
 
         public CameraEntry Find(string id) =>
             Entries.Find(c => string.Equals(c.id, id, StringComparison.OrdinalIgnoreCase));
@@ -40,6 +49,7 @@ namespace VrCommand.Desktop.Services
         public bool Open(CameraEntry c)
         {
             Close();
+            if (IsRoom(c)) return true;   // passthrough: the room is drawn by the app
             var src = new FfmpegVideoSource(c.DisplayName, c.url, c.format)
             {
                 FfmpegPath = string.IsNullOrEmpty(AppConfig.Data.ffmpegPath) ? "ffmpeg" : AppConfig.Data.ffmpegPath,
@@ -50,7 +60,7 @@ namespace VrCommand.Desktop.Services
             string err = src.Start();
             if (err != null) { Message?.Invoke(err, true); return false; }
             Source = src;
-            Active = c;
+            active = c;
             Message?.Invoke("Bağlanılıyor: " + c.DisplayName, false);
             return true;
         }
@@ -59,7 +69,7 @@ namespace VrCommand.Desktop.Services
         {
             if (Source != null) { Source.Stop(); Log.Info("[Video] kapatıldı: " + Source.Name); }
             Source = null;
-            Active = null;
+            active = null;
         }
 
         public double FrameAge => Source != null && Source.FrameCount > 0 ? AppClock.Now - Source.LastFrameTime : double.PositiveInfinity;

@@ -1,0 +1,23 @@
+# systemd unit that keeps pi-camera-stream.sh running on the Raspberry Pi.
+#
+#   sudo cp pi-camera-stream.sh /usr/local/bin/ && sudo chmod +x /usr/local/bin/pi-camera-stream.sh
+#   sudo cp pi-camera-stream.service /etc/systemd/system/
+#   sudo systemctl enable --now pi-camera-stream
+#
+# Settings: add Environment=SIZE=640x480 (or PORT, MODE, DEVICE) lines under [Service].
+# It runs as root by default. To run as a normal user, add User=<name> under [Service]; that user must be in
+# the "video" group (the default Raspberry Pi user is).
+[Unit]
+Description=USB webcam stream for the VR app (MJPEG over TCP)
+After=network-online.target
+Wants=network-online.target
+# Never give up restarting (the script itself waits for the camera).
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/bin/pi-camera-stream.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

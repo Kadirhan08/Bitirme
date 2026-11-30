@@ -16,6 +16,14 @@
             "format": "h264",
             "hfov": 62,
             "extraInputArgs": ""
+        },
+        {
+            "id": "kpi5_kamera",
+            "name": "Pi 5 USB kamera (kpi5)",
+            "url": "tcp://kpi5.local:5000",
+            "format": "mjpeg",
+            "hfov": 60,
+            "extraInputArgs": "-probesize 1000000"
         }
     ],
     "vehicle": {
@@ -43,6 +51,14 @@
             "host": "",
             "port": 0,
             "command": "rpi_kamera"
+        },
+        {
+            "qr": "kpi5_kamera",
+            "name": "Pi 5 USB kamera",
+            "type": "camera",
+            "host": "",
+            "port": 0,
+            "command": "kpi5_kamera"
         }
     ],
     "iot": {

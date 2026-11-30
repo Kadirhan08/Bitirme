@@ -15,20 +15,24 @@ namespace VrCommand.Desktop.Qr
     }
 
     /// <summary>
-    /// Gaze-to-QR matching, ported 1:1 from Assets/Scripts/QrGazeSender.cs (Update / FindGazedQr / NearestQr /
-    /// OnDoubleBlink). No rendering or threading here so it can be unit-tested; "gaze" is the mouse on the desktop.
+    /// Gaze-to-QR matching, ported from Assets/Scripts/QrGazeSender.cs (Update / FindGazedQr / NearestQr /
+    /// OnDoubleBlink) with MainScene's values. Desktop additions for the passthrough room: ReplaceOnScan and
+    /// KeepAlive. No rendering or threading here so it can be unit-tested; "gaze" is the mouse on the desktop.
     /// </summary>
     public sealed class QrTracker
     {
-        public float ForgetAfter = 1.5f;     // keep a QR this long after the reader last saw it (it misses some frames)
+        // Defaults are MainScene's QrGazeSender values (they override the script's 1.5 / 1.5).
+        public float ForgetAfter = 1.0f;     // keep a QR this long after the reader last saw it (it misses some frames)
         public float BoxMargin = 0.35f;      // gaze tolerance around the box (~1° eye-tracker error in VR)
-        public float GazeHoldTime = 1.5f;    // the last gazed QR stays selectable this long (eyes close while blinking)
+        public float GazeHoldTime = 1.2f;    // the last gazed QR stays selectable this long (eyes close while blinking)
         public float DoubleBlinkSnap = 1.0f; // if nothing is gazed, accept the nearest QR within this many QR sizes
+        public bool ReplaceOnScan;           // desktop room: a scan lists everything in view, so it replaces the tracks
 
         sealed class Track { public QrHit Hit; public double LastSeen; }
         readonly Dictionary<string, Track> tracks = new Dictionary<string, Track>();
         readonly List<string> expired = new List<string>();
         double mergedStamp = double.NegativeInfinity;
+        double freshSeen = double.NegativeInfinity;   // LastSeen of the tracks from the latest scan
         string heldQr;
         double heldUntil;
 
@@ -45,8 +49,13 @@ namespace VrCommand.Desktop.Qr
         {
             if (scan != null && scanStamp != mergedStamp)
             {
+                // Camera: seen at the scan's start, as in QrGazeSender. Room (ReplaceOnScan): seen when the result
+                // arrives, since a scan there is rare and a slow one must not deliver codes that are already expired.
+                double seen = ReplaceOnScan ? now : scanStamp;
                 mergedStamp = scanStamp;
-                foreach (var q in scan) tracks[q.Text] = new Track { Hit = q, LastSeen = scanStamp };
+                freshSeen = seen;
+                if (ReplaceOnScan) tracks.Clear();
+                foreach (var q in scan) tracks[q.Text] = new Track { Hit = q, LastSeen = seen };
             }
             expired.Clear();
             foreach (var kv in tracks) if (now - kv.Value.LastSeen > ForgetAfter) expired.Add(kv.Key);
@@ -106,6 +115,16 @@ namespace VrCommand.Desktop.Qr
             return string.IsNullOrEmpty(qr) ? null : qr;
         }
 
+        /// <summary>
+        /// Marks the QR codes of the latest scan as seen now. For a picture known not to have changed since that
+        /// scan (the passthrough room while the viewer stands still), so they do not expire between rescans.
+        /// </summary>
+        public void KeepAlive(double now)
+        {
+            foreach (var t in tracks.Values) if (t.LastSeen == freshSeen) t.LastSeen = now;
+            freshSeen = now;
+        }
+
         public bool TryGet(string text, out QrHit hit)
         {
             if (text != null && tracks.TryGetValue(text, out var t)) { hit = t.Hit; return true; }
@@ -113,6 +132,6 @@ namespace VrCommand.Desktop.Qr
             return false;
         }
 
-        public void Clear() { tracks.Clear(); Gazed = null; heldQr = null; heldUntil = 0; mergedStamp = double.NegativeInfinity; }
+        public void Clear() { tracks.Clear(); Gazed = null; heldQr = null; heldUntil = 0; mergedStamp = freshSeen = double.NegativeInfinity; }
     }
 }

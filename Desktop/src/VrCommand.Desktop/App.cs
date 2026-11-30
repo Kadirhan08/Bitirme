@@ -8,6 +8,7 @@ using SDL;
 using VrCommand.Desktop.Config;
 using VrCommand.Desktop.Platform;
 using VrCommand.Desktop.Qr;
+using VrCommand.Desktop.Scene;
 using VrCommand.Desktop.Services;
 using VrCommand.Desktop.Ui;
 using VrCommand.Desktop.Util;
@@ -27,6 +28,38 @@ namespace VrCommand.Desktop
         SDL_Renderer* renderer;
         ImGuiSdl ui;
         VideoView video;
+        readonly World3D world = new World3D();
+        Renderer3D r3d;
+        bool immersive = true;       // Unity GazeOnCameraFeed.immersive: black around the camera panel (I toggles)
+        bool looking;                // right mouse button held: mouse look (turning the "head")
+        double lastLoop;
+        /// <summary>The picture the QR scanner reads and the gaze lands on: the passthrough room, or the camera panel.</summary>
+        IPictureView Picture => cams.ShowingRoom ? world : video;
+
+        // Passthrough room scanning: the rendered room is read back and scanned like a camera frame.
+        byte[] roomLuma;
+        // The room changes only when the view does (head pose, viewport, devices), so it is scanned once per view.
+        // roomScanView/GazeCell: what the newest scan attempt was of. roomScanStamp: that scan (NaN if it failed).
+        // roomViewScanStamp: the first scan of that view; until it is back, the tracked boxes belong to an older
+        // view (the head moved) and are not used (+inf after a failure: stale until a scan succeeds).
+        (Vector3, float, float, float, float, float, float, int) roomScanView;
+        int roomScanGazeCell = -1;
+        double roomScanStamp = double.NaN, roomViewScanStamp = double.NaN;
+        double roomRetryAt = double.PositiveInfinity;   // a failed scan is tried again a second later
+        bool roomStale;
+        bool roomScanRequested;
+
+        // Blinks. A press of the left button (or B) is the eyes closing, the release is them reopening; Unity's
+        // BlinkDetector also fires on reopening. Short press = double blink; 1.5–2.5 s = long blink (MainScene
+        // longMin/longMax), which closes a camera like GazeOnCameraFeed.toggleWithLongBlink. A real double blink
+        // cannot repeat within about half a second, so neither can a click (a double-click must not toggle twice).
+        const double LongBlinkMin = 1.5, LongBlinkMax = 2.5, DoubleBlinkCooldown = 0.5, FlashTime = 0.5;
+        double eyesClosedAt = double.NaN, lastDoubleBlink = double.NegativeInfinity;
+        int actionsSent;
+        readonly System.Collections.Generic.HashSet<string> seenQrs = new System.Collections.Generic.HashSet<string>(), nowQrs = new System.Collections.Generic.HashSet<string>();
+        FfmpegVideoSource lastSource;
+        double modeSince = double.NegativeInfinity;   // scans older than this belong to the previous picture
+        readonly System.Collections.Generic.List<(string, string)> roomQrs = new System.Collections.Generic.List<(string, string)>();
 
         readonly CameraService cams = new CameraService();
         readonly DroneService drone = new DroneService();
@@ -83,9 +116,11 @@ namespace VrCommand.Desktop
             wakeEventType = SDL_RegisterEvents(1);
             Log.Info($"[SDL] video: {SDL_GetCurrentVideoDriver()}, renderer: {SDL_GetRendererName(renderer)}, vsync: {!opt.NoVsync}");
 
+            immersive = !opt.NoImmersive;
             ui = new ImGuiSdl(window, renderer, opt.FontPath, opt.FontSize, opt.UiScale);
             Log.Info("[UI] yazı tipi: " + ui.FontSource);
             video = new VideoView(renderer);
+            r3d = new Renderer3D(renderer);
 
             var cfg = AppConfig.Data;
             iotPanel = new IotPanel(iot);
@@ -104,11 +139,15 @@ namespace VrCommand.Desktop
                     return dev == null ? null : new ObjectEntry { qr = qr, name = dev.DisplayName, type = "iot", command = dev.Id };
                 },
                 id => cams.Open(id),
-                id => iotPanel.OpenDevice(id));
+                id => iotPanel.OpenDevice(id))
+            { IotEnabled = () => iot.Hub != null };
+
+            RefreshRoomQrs();
+            world.Camera.Reset();   // the start position depends on how many devices are on the table
 
             if (AppConfig.LoadError != null) Toasts.Show(AppConfig.LoadError, Colors.Yellow, 6);
-            if (!string.IsNullOrEmpty(opt.Camera)) cams.Open(opt.Camera);
-            else cameraPanel.Open = true;
+            if (AppConfig.UnityWarning != null) Toasts.Show(AppConfig.UnityWarning, Colors.Yellow, 10);
+            cams.Open(string.IsNullOrEmpty(opt.Camera) ? DemoSources.QrId : opt.Camera);   // default: passthrough room
             statsT0 = AppClock.Now;
         }
 
@@ -126,35 +165,80 @@ namespace VrCommand.Desktop
         public int Run()
         {
             Init();
-            int maxFps = opt.MaxFps > 0 ? opt.MaxFps : (opt.NoVsync || opt.Smoke ? 60 : 0);
+            // Cap the frame rate whenever the display cannot pace it (no vsync, or the offscreen driver, which has none).
+            bool paced = !opt.NoVsync && SDL_GetCurrentVideoDriver() != "offscreen";
+            int maxFps = opt.MaxFps > 0 ? opt.MaxFps : (paced && !opt.Smoke ? 0 : 60);
             var frameTimer = Stopwatch.StartNew();
             while (running)
             {
                 double now = AppClock.Now;
                 bool activity = false;
-                bool idle = !opt.NoIdle && busyFrames <= 0 && !Toasts.Active && now > flashUntil;
+                bool idle = !opt.NoIdle && busyFrames <= 0;
+                // A toast or the click flash only needs a redraw when it ends, not continuous frames.
+                double redrawAt = Math.Min(Toasts.NextExpiry, flashUntil > lastRender ? flashUntil : double.PositiveInfinity);
+                int waitMs = (int)Math.Clamp((Math.Min(redrawAt, lastRender + 0.25) - now) * 1000.0, 1, 100);
                 SDL_Event e;
-                if (idle && SDL_WaitEventTimeout(&e, 100)) { Handle(e); activity = true; }
+                if (idle && SDL_WaitEventTimeout(&e, waitMs)) { Handle(e); activity = true; }
                 while (SDL_PollEvent(&e)) { Handle(e); activity = true; }
                 Interlocked.Exchange(ref wakePending, 0);
 
                 now = AppClock.Now;
+                float dt = (float)Math.Min(0.1, now - lastLoop);
+                lastLoop = now;
+                // After an idle wait the previous pass can be up to 100 ms old: the first moving frame gets one
+                // frame's worth instead, so pressing a key never makes the view jump.
+                if (!wasMoving) dt = Math.Min(dt, 1f / 60f);
+                wasMoving = MoveCamera(dt);
+                if (wasMoving) activity = true;
                 if (drone.Update()) activity = true;
-                if (iot.Update()) activity = true;
+                if (iot.Update()) { activity = true; RefreshRoomQrs(); }
                 while (actions.Replies.TryDequeue(out var reply)) { Toasts.Show(reply, Colors.Cyan); activity = true; }
-                if (cams.Source == null && video.HasFrame) { video.Clear(); tracker.Clear(); activity = true; }
+                if (!ReferenceEquals(cams.Source, lastSource))   // another camera, or back to the room
+                {
+                    lastSource = cams.Source;
+                    video.Clear(); tracker.Clear();
+                    modeSince = now;
+                    roomScanView = default; roomScanGazeCell = -1;
+                    roomScanStamp = roomViewScanStamp = double.NaN; roomRetryAt = double.PositiveInfinity;
+                    activity = true;
+                }
                 if (video.Update(cams.Source)) activity = true;
 
                 UpdateGaze();
-                scanner.Update(now, video.Frame, gazePx);
+                bool room = cams.ShowingRoom;
+                scanner.TileEvery = room ? 1 : 3;
+                double failed = scanner.LastFailedStamp;
+                if (room)
+                {
+                    var view = RoomViewKey();
+                    if (now >= roomRetryAt) { roomRetryAt = double.PositiveInfinity; roomScanView = default; }
+                    if (failed == roomScanStamp)   // the scan of this view threw: no result, try again in a second
+                    {
+                        if (roomViewScanStamp == roomScanStamp) roomViewScanStamp = double.PositiveInfinity;
+                        roomScanStamp = double.NaN;
+                        roomRetryAt = now + 1.0;
+                    }
+                    // The view has not changed since a scan that came back: its codes are still exactly there.
+                    if (view == roomScanView && scanner.LastStamp == roomScanStamp) tracker.KeepAlive(now);
+                    int cell = RoomGazeCell();
+                    roomScanRequested = scanner.Ready(now) && (view != roomScanView || (cell >= 0 && cell != roomScanGazeCell));
+                    roomStale = view != roomScanView || !(scanner.LastStamp >= roomViewScanStamp);
+                }
+                else { scanner.Update(now, video.Frame, gazePx); roomStale = false; }
                 double stamp = scanner.LastStamp;
                 if (stamp != lastScanStamp) { lastScanStamp = stamp; activity = true; }
-                tracker.Update(now, scanner.LastHits, stamp, gazePx);
+                tracker.ReplaceOnScan = room;   // a room scan is exact: what it did not find is not in view
+                // While the room picture is out of date the boxes are in the wrong place: no new gaze match (a held
+                // QR stays selectable, as during a blink). A failed scan delivers nothing.
+                var hits = stamp >= modeSince && stamp != failed ? scanner.LastHits : null;
+                tracker.Update(now, hits, stamp, roomStale ? null : gazePx);
                 if (tracker.Gazed != lastGazed) { lastGazed = tracker.Gazed; activity = true; }
+                if (AnnounceNewQrs()) activity = true;
 
                 if (activity) busyFrames = 3;   // ImGui needs a couple of frames to settle hover/animation state
                 bool tick = now - lastRender > 0.25;   // telemetry / status text refresh while idle
-                if (busyFrames > 0 || !idle || tick || opt.NoIdle)
+                bool due = redrawAt > lastRender && redrawAt <= now;   // a toast expired / the flash ended
+                if (busyFrames > 0 || !idle || tick || due || roomScanRequested)
                 {
                     if (maxFps > 0)
                     {
@@ -166,9 +250,130 @@ namespace VrCommand.Desktop
                     busyFrames--;
                 }
                 if (opt.Smoke) SmokeStep();
+                else if (opt.ExitAfter > 0 && now > opt.ExitAfter && !exitRequested)
+                {
+                    exitRequested = true;
+                    if (!string.IsNullOrEmpty(opt.Screenshot)) pendingScreenshot = opt.Screenshot;
+                    busyFrames = 2;
+                }
+                else if (exitRequested && pendingScreenshot == null) { PrintStats("RUN"); running = false; }
             }
             return smokeExit;
         }
+
+        bool exitRequested;
+        bool wasMoving;
+
+        /// <summary>Walk/turn/look from the keys held right now (W A S D, Q E, R F, Shift). True if the view moved.</summary>
+        bool MoveCamera(float dt)
+        {
+            var io = ImGui.GetIO();
+            if (io.WantCaptureKeyboard || io.WantTextInput) return false;
+            var keys = SDL_GetKeyboardState(null);
+            if (keys == null) return false;
+            float K(SDL_Scancode sc) => keys[(int)sc] ? 1f : 0f;
+            bool ctrl = keys[(int)SDL_Scancode.SDL_SCANCODE_LCTRL] || keys[(int)SDL_Scancode.SDL_SCANCODE_RCTRL];
+            if (ctrl) return false;   // Ctrl+Q quits; do not walk while holding Ctrl
+            bool run = keys[(int)SDL_Scancode.SDL_SCANCODE_LSHIFT] || keys[(int)SDL_Scancode.SDL_SCANCODE_RSHIFT];
+            return world.Camera.Move(dt,
+                K(SDL_Scancode.SDL_SCANCODE_W) - K(SDL_Scancode.SDL_SCANCODE_S),
+                K(SDL_Scancode.SDL_SCANCODE_D) - K(SDL_Scancode.SDL_SCANCODE_A),
+                K(SDL_Scancode.SDL_SCANCODE_Q) - K(SDL_Scancode.SDL_SCANCODE_E),
+                K(SDL_Scancode.SDL_SCANCODE_R) - K(SDL_Scancode.SDL_SCANCODE_F),
+                run);
+        }
+
+        /// <summary>
+        /// The area (96 px cells) the gaze is in while it is not on a code the scanner found, else -1. Moving the
+        /// gaze to a new area rescans the same view, because the scanner's zoom-around-gaze pass can read a code
+        /// too small for the full-frame pass (a device far away). Uses the scanner's latest result directly, so a
+        /// result that has just arrived counts (no second, identical scan after the head stops).
+        /// </summary>
+        int RoomGazeCell()
+        {
+            if (!gazePx.HasValue) return -1;
+            var g = gazePx.Value;
+            if (scanner.LastStamp >= modeSince)
+                foreach (var q in scanner.LastHits)
+                {
+                    float pad = q.Size * tracker.BoxMargin;
+                    if (g.X >= q.Min.X - pad && g.X <= q.Max.X + pad && g.Y >= q.Min.Y - pad && g.Y <= q.Max.Y + pad) return -1;
+                }
+            return (int)(g.X / 96) * 4096 + (int)(g.Y / 96);
+        }
+
+        /// <summary>What the room picture depends on: head pose, viewport, devices.</summary>
+        (Vector3, float, float, float, float, float, float, int) RoomViewKey()
+        {
+            var c = world.Camera; var vp = world.Viewport;
+            return (c.Position, c.Yaw, c.Pitch, vp.X, vp.Y, vp.W, vp.H, world.Version);
+        }
+
+        /// <summary>One device per QR code in the room: config objects, approved IoT devices' QR codes, one unregistered sample.</summary>
+        void RefreshRoomQrs()
+        {
+            roomQrs.Clear();
+            void Add(string qr, string label)
+            {
+                if (string.IsNullOrWhiteSpace(qr)) return;
+                foreach (var x in roomQrs) if (x.Item1 == qr) return;
+                roomQrs.Add((qr, label));
+            }
+            foreach (var o in AppConfig.Data.objects) Add(o.qr, o.DisplayName);
+            if (iot.Hub != null) foreach (var d in iot.Hub.GetDevices()) Add(d.Qr, d.DisplayName);
+            Add(DemoSources.UnregisteredQr, "");
+            int before = world.Version;
+            world.SetQrCodes(roomQrs);   // moves the viewer to the new start position if they had not moved yet
+            if (world.Version != before && before != 0 && !world.Camera.AtHome)
+                Toasts.Show("Masadaki cihazlar değişti · C: başa dön (hepsini görmek için)", Colors.Cyan);
+        }
+
+        /// <summary>Reads the freshly drawn room back (before the UI is drawn over it) and starts a QR scan of it.</summary>
+        void ScanRoom()
+        {
+            var view = RoomViewKey();
+            int cell = RoomGazeCell();
+            var vp = world.Viewport;
+            var rect = new SDL_Rect { x = (int)vp.X, y = (int)vp.Y, w = (int)vp.W, h = (int)vp.H };
+            var surf = SDL_RenderReadPixels(renderer, &rect);
+            var rgb = surf == null ? null : SDL_ConvertSurface(surf, SDL_PixelFormat.SDL_PIXELFORMAT_XRGB8888);
+            if (surf != null) SDL_DestroySurface(surf);
+            if (rgb == null)
+            {
+                // Not every frame: again a second later (or when the view changes). Until a scan succeeds the
+                // old boxes are stale and, with no KeepAlive, expire.
+                Log.Warn("[QR] oda görüntüsü okunamadı: " + SDL_GetError());
+                if (view != roomScanView) roomViewScanStamp = double.PositiveInfinity;
+                roomScanView = view; roomScanGazeCell = cell;
+                roomScanStamp = double.NaN;
+                roomRetryAt = AppClock.Now + 1.0;
+                return;
+            }
+            int w = rgb->w, h = rgb->h, pitch = rgb->pitch;
+            if (roomLuma == null || roomLuma.Length < w * h) roomLuma = new byte[w * h];
+            byte* pixels = (byte*)rgb->pixels;
+            for (int y = 0; y < h; y++)
+            {
+                uint* row = (uint*)(pixels + y * pitch);
+                int o = y * w;
+                for (int x = 0; x < w; x++)
+                {
+                    uint v = row[x];
+                    roomLuma[o + x] = (byte)((((v >> 16) & 255) * 77 + ((v >> 8) & 255) * 150 + (v & 255) * 29) >> 8);
+                }
+            }
+            SDL_DestroySurface(rgb);
+            double stamp = scanner.Submit(roomLuma, w, h, AppClock.Now, gazePx);
+            if (view != roomScanView || !double.IsFinite(roomViewScanStamp)) roomViewScanStamp = stamp;
+            roomScanView = view; roomScanGazeCell = cell;
+            roomScanStamp = stamp;
+        }
+
+        /// <summary>
+        /// Width of the head-locked camera panel: as wide as the camera's own field of view (Unity matchCameraFov),
+        /// so things look their real size. It depends only on the viewport height, like the headset's view.
+        /// </summary>
+        float PanelWidth(Viewport vp) => world.Camera.PanelWidth(cams.Active.hfov, vp.H);
 
         void Handle(in SDL_Event e)
         {
@@ -183,6 +388,7 @@ namespace VrCommand.Desktop
                 case SDL_EventType.SDL_EVENT_MOUSE_MOTION:
                     mouse = new Vector2(e.motion.x, e.motion.y) * ui.PixelScale;
                     mouseInWindow = true;
+                    if (looking) { world.Camera.Look(e.motion.xrel, e.motion.yrel); busyFrames = 3; }
                     break;
                 case SDL_EventType.SDL_EVENT_WINDOW_MOUSE_LEAVE:
                     mouseInWindow = false;
@@ -190,10 +396,18 @@ namespace VrCommand.Desktop
                 case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN:
                     mouse = new Vector2(e.button.x, e.button.y) * ui.PixelScale;
                     mouseInWindow = true;
-                    if (e.button.button == 1 && !uiMouse) { UpdateGaze(); DoubleBlink(); }
+                    if (e.button.button == 1 && !uiMouse) EyesClosed();
+                    if (e.button.button == 3 && !uiMouse) looking = true;
+                    break;
+                case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP:
+                    if (e.button.button == 1) EyesReopened();
+                    if (e.button.button == 3) looking = false;
                     break;
                 case SDL_EventType.SDL_EVENT_KEY_DOWN:
                     if (!e.key.repeat && !uiKeys) Shortcut(e.key.scancode, e.key.mod);
+                    break;
+                case SDL_EventType.SDL_EVENT_KEY_UP:
+                    if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_B) EyesReopened();
                     break;
             }
         }
@@ -207,12 +421,14 @@ namespace VrCommand.Desktop
                 case SDL_Scancode.SDL_SCANCODE_TAB: dronePanel.ShowTelemetry = !dronePanel.ShowTelemetry; return;
                 case SDL_Scancode.SDL_SCANCODE_V:
                 case SDL_Scancode.SDL_SCANCODE_H: cams.Close(); return;      // Unity: back to passthrough
-                case SDL_Scancode.SDL_SCANCODE_B: DoubleBlink(); return;      // keyboard "double blink" at the cursor
+                case SDL_Scancode.SDL_SCANCODE_B: EyesClosed(); return;       // keyboard "blink" at the cursor (on release)
                 case SDL_Scancode.SDL_SCANCODE_F11: ToggleFullscreen(); return;
                 case SDL_Scancode.SDL_SCANCODE_F12: pendingScreenshot = $"vrcommand-{DateTime.Now:yyyyMMdd-HHmmss}.png"; return;
+                case SDL_Scancode.SDL_SCANCODE_I: immersive = !immersive; return;   // Unity immersiveKey
+                case SDL_Scancode.SDL_SCANCODE_C: world.Camera.Reset(); return;
             }
             if (!dronePanel.KeyboardShortcuts) return;
-            string word = sc switch   // same keys as VehicleLinkBehaviour.Keyboard()
+            string word = sc switch   // same keys as VehicleLinkBehaviour.Keyboard() (which Unity enables only in the Editor)
             {
                 SDL_Scancode.SDL_SCANCODE_T => "takeoff",
                 SDL_Scancode.SDL_SCANCODE_L => "land",
@@ -239,16 +455,68 @@ namespace VrCommand.Desktop
         void UpdateGaze()
         {
             gazePx = null;
-            if (mouseInWindow && !ImGui.GetIO().WantCaptureMouse && video.WindowToImage(mouse, out var img)) gazePx = img;
+            bool free = mouseInWindow && !ImGui.GetIO().WantCaptureMouse;
+            if (free && Picture.WindowToImage(mouse, out var img)) gazePx = img;
+        }
+
+        void EyesClosed()
+        {
+            if (!double.IsNaN(eyesClosedAt)) return;
+            UpdateGaze();
+            eyesClosedAt = AppClock.Now;
+        }
+
+        /// <summary>The eyes reopen after <paramref name="closedFor"/> seconds (default: since the press).</summary>
+        void EyesReopened(double closedFor = double.NaN)
+        {
+            if (double.IsNaN(closedFor))
+            {
+                if (double.IsNaN(eyesClosedAt)) return;   // the press was on a panel, not on the picture
+                closedFor = AppClock.Now - eyesClosedAt;
+            }
+            eyesClosedAt = double.NaN;
+            double now = AppClock.Now;
+            if (closedFor >= LongBlinkMin && closedFor <= LongBlinkMax) { LongBlink(); return; }
+            if (closedFor > LongBlinkMax) return;          // too long for either (BlinkDetector ignores it too)
+            if (now - lastDoubleBlink < DoubleBlinkCooldown) { Log.Info("[QR] çift kırpma çok erken, yok sayıldı"); return; }
+            lastDoubleBlink = now;
+            UpdateGaze();
+            DoubleBlink();
+        }
+
+        /// <summary>GazeOnCameraFeed.OnLongBlink: back from a camera to the passthrough (nothing in the passthrough).</summary>
+        void LongBlink()
+        {
+            busyFrames = 3;
+            if (cams.ShowingRoom) return;
+            Log.Info("[Kamera] uzun kırpma → passthrough");
+            cams.Close();
+        }
+
+        /// <summary>QrGazeSender: a cyan "QR algılandı" notice whenever a code appears that was not there a moment ago.</summary>
+        bool AnnounceNewQrs()
+        {
+            nowQrs.Clear();
+            string fresh = null;
+            foreach (var q in tracker.Visible)
+            {
+                nowQrs.Add(q.Text);
+                if (!seenQrs.Contains(q.Text)) fresh = fresh == null ? Short(q.Text) : fresh + ", " + Short(q.Text);
+            }
+            seenQrs.Clear();
+            seenQrs.UnionWith(nowQrs);
+            // Unity shows one notification line at a time: codes that appear together share one notice.
+            if (fresh != null) Toasts.Show("QR algılandı: " + fresh, Colors.Cyan, 2.5);
+            return fresh != null;
         }
 
         /// <summary>QrGazeSender.OnDoubleBlink: select the gazed (or held, or nearest) QR and run its action.</summary>
         void DoubleBlink()
         {
             double now = AppClock.Now;
-            flashUntil = now + 0.25;
             busyFrames = 3;
-            string qr = tracker.Select(now, gazePx, out bool snapped);
+            // Stale room boxes are not where the codes are now: only a held QR can be selected then.
+            string qr = tracker.Select(now, roomStale ? null : gazePx, out bool snapped);
             if (qr == null)
             {
                 Log.Info("[QR] çift kırpma (tık) var ama bakılan QR yok");
@@ -265,6 +533,8 @@ namespace VrCommand.Desktop
                 Log.Info("[QR] QR için kayıtlı nesne yok: " + qr);
                 return;
             }
+            flashUntil = now + FlashTime;   // Unity flashes the gaze marker only when the QR has an action
+            actionsSent++;
             bool ok = actions.Send(obj, out string info);
             LastActionInfo = info;
             Toasts.Show(info, ok ? Colors.Green : Colors.Red);
@@ -286,7 +556,10 @@ namespace VrCommand.Desktop
             ui.NewFrame();
             var io = ImGui.GetIO();
             float top = DrawMenuBar();
-            video.Layout(new Vector2(0, top), new Vector2(io.DisplaySize.X, io.DisplaySize.Y - top));
+            var vp = new Viewport(0, top, io.DisplaySize.X, io.DisplaySize.Y - top);
+            world.Layout(vp);
+            bool room = cams.ShowingRoom;
+            if (!room) video.LayoutCentered(new Vector2(vp.X + vp.W * 0.5f, vp.Y + vp.H * 0.5f), PanelWidth(vp));
             DrawOverlay(top);
             cameraPanel.Draw(cams);
             dronePanel.Draw(drone);
@@ -296,9 +569,20 @@ namespace VrCommand.Desktop
             Toasts.Draw(top + 8);
             DrawStatusLine();
 
-            SDL_SetRenderDrawColor(renderer, 14, 14, 18, 255);
+            if (!room && immersive) SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+            else SDL_SetRenderDrawColor(renderer, 14, 14, 18, 255);
             SDL_RenderClear(renderer);
-            video.Draw();
+            if (room) world.Draw(r3d);
+            else if (!immersive) world.DrawSkybox(r3d);   // Unity: the scene's skybox around the panel, never the passthrough
+            if (room && roomScanRequested) { ScanRoom(); roomScanRequested = false; }
+            if (!room)
+            {
+                // Head-locked camera panel (Unity followHead): always straight ahead, whatever the head does.
+                var clip = new SDL_Rect { x = (int)vp.X, y = (int)vp.Y, w = (int)vp.W, h = (int)vp.H };
+                SDL_SetRenderClipRect(renderer, &clip);
+                video.Draw();
+                SDL_SetRenderClipRect(renderer, null);
+            }
             ui.Render();
             if (pendingScreenshot != null)
             {
@@ -336,6 +620,8 @@ namespace VrCommand.Desktop
                 ImGui.MenuItem("Günlük", "", ref logPanel.Open);
                 if (ImGui.BeginMenu("Görünüm"))
                 {
+                    ImGui.MenuItem("Sürükleyici (kamera paneli çevresi siyah, kapalıyken gökyüzü)", "I", ref immersive);
+                    if (ImGui.MenuItem("Görünümü sıfırla", "C")) world.Camera.Reset();
                     ImGui.MenuItem("Telemetri", "Tab", ref dronePanel.ShowTelemetry);
                     ImGui.MenuItem("Performans", "", ref showPerf);
                     if (ImGui.MenuItem("Tam ekran", "F11")) ToggleFullscreen();
@@ -344,7 +630,7 @@ namespace VrCommand.Desktop
                     if (ImGui.MenuItem("Çıkış", "Ctrl+Q")) running = false;
                     ImGui.EndMenu();
                 }
-                string right = (showPerf ? perfText + "   " : "") + (cams.Active?.DisplayName ?? "Görüntü yok");
+                string right = (showPerf ? perfText + "   " : "") + cams.Active.DisplayName;
                 float w = ImGui.CalcTextSize(right).X;
                 ImGui.SameLine(ImGui.GetWindowWidth() - w - ImGui.GetStyle().ItemSpacing.X * 2);
                 Txt.Disabled(right);
@@ -358,24 +644,28 @@ namespace VrCommand.Desktop
         {
             var dl = ImGui.GetBackgroundDrawList();
             var io = ImGui.GetIO();
-            if (!video.HasFrame)
-            {
-                string msg = cams.Source == null
-                    ? "Kamera seçilmedi.\nKameralar menüsünden bir kaynak seçin (kamerasız deneme: \"Demo: QR kodları\")."
-                    : cams.Source.Name + "\n" + cams.Source.Status;
-                var size = ImGui.CalcTextSize(msg);
-                dl.AddText((io.DisplaySize - size) * 0.5f + new Vector2(0, top * 0.5f), Colors.U32(Colors.Gray), msg);
-                return;
-            }
             string gazed = tracker.Gazed;
             float thin = Math.Max(1.5f, 2f * ui.PixelScale);
-            foreach (var q in tracker.Visible)
+            if (!cams.ShowingRoom && !video.HasFrame)
             {
-                float pad = q.Size * q.EdgePad;
-                var a = video.ImageToWindow(q.Min - new Vector2(pad));
-                var b = video.ImageToWindow(q.Max + new Vector2(pad));
-                bool isGazed = q.Text == gazed;
-                dl.AddRect(a, b, Colors.U32(isGazed ? Colors.Yellow : Colors.Cyan), 3f, ImDrawFlags.None, isGazed ? thin * 2 : thin);
+                string msg = cams.Source.Name + "\n" + cams.Source.Status + "\n(V: passthrough'a dön)";
+                var size = ImGui.CalcTextSize(msg);
+                dl.AddText((io.DisplaySize - size) * 0.5f + new Vector2(0, top * 0.5f), Colors.U32(Colors.Gray), msg);
+            }
+            else if (!roomStale)   // stale room boxes would float where the codes were before the head moved
+            {
+                var vp = world.Viewport;
+                dl.PushClipRect(new Vector2(vp.X, vp.Y), new Vector2(vp.X + vp.W, vp.Y + vp.H), true);
+                foreach (var q in tracker.Visible)
+                {
+                    float pad = q.Size * q.EdgePad;
+                    Vector2 a = q.Min - new Vector2(pad), b = q.Max + new Vector2(pad);
+                    if (!Picture.ImageToWindow(a, out var p0) || !Picture.ImageToWindow(new Vector2(b.X, a.Y), out var p1) ||
+                        !Picture.ImageToWindow(b, out var p2) || !Picture.ImageToWindow(new Vector2(a.X, b.Y), out var p3)) continue;
+                    bool isGazed = q.Text == gazed;
+                    dl.AddQuad(p0, p1, p2, p3, Colors.U32(isGazed ? Colors.Yellow : Colors.Cyan), isGazed ? thin * 2 : thin);
+                }
+                dl.PopClipRect();
             }
             if (gazePx.HasValue)
             {
@@ -389,7 +679,7 @@ namespace VrCommand.Desktop
         void DrawStatusLine()
         {
             var vp = ImGui.GetMainViewport();
-            string view = cams.Active?.DisplayName ?? "Görüntü yok";
+            string view = cams.Active.DisplayName;
             string gazed = tracker.Gazed;
             string status = view + "  ·  " + (gazed != null
                 ? $"Bakılıyor: {Short(gazed)}  (seçmek için sol tık = çift kırpma)"
@@ -403,13 +693,18 @@ namespace VrCommand.Desktop
             {
                 Txt.Colored(gazed != null ? Colors.Yellow : Colors.White, status);
                 if (stale) Txt.Colored(Colors.Orange, $"Görüntü gelmiyor ({cams.Source.Status})");
+                if (cams.ShowingRoom)
+                    Txt.Disabled("W A S D yürü · Q/E dön · R/F yukarı/aşağı bak · Shift koş · sağ tık sürükle = bak · C sıfırla");
+                else
+                    Txt.Disabled($"Kamera paneli kafaya sabit, gerçek açısıyla ({cams.Active.hfov:F0}°) · I çevre: {(immersive ? "siyah" : "gökyüzü")} · V passthrough");
             }
             ImGui.End();
         }
 
         // ---------------------------------------------------------------- headless self-test
 
-        int smokePhase, smokeExit = 0;
+        int smokePhase, smokeExit = 0, smokeActions;
+        long smokeScans;
         double smokeT;
         string smokeTarget;
         Vector2 smokePoint;
@@ -435,14 +730,15 @@ namespace VrCommand.Desktop
         void SmokeStep()
         {
             double now = AppClock.Now;
-            if (smokePhase < 4 && now > opt.SmokeSeconds) { SmokeFinish(false, $"zaman aşımı (aşama {smokePhase})"); return; }
+            if (smokePhase != 4 && now > opt.SmokeSeconds) { SmokeFinish(false, $"zaman aşımı (aşama {smokePhase})"); return; }
             switch (smokePhase)
             {
-                case 0:   // wait for the demo picture and its first registered QR
-                    smokeTarget ??= AppConfig.Data.objects.Length > 0 ? AppConfig.Data.objects[0].qr : DemoSources.UnregisteredQr;
+                case 0:   // wait for the picture (the room by default) and the target QR
+                    smokeTarget ??= SmokeTarget();
                     if (tracker.TryGet(smokeTarget, out var hit))
                     {
-                        smokePoint = video.ImageToWindow(hit.Center);
+                        if (!Picture.ImageToWindow(hit.Center, out smokePoint)) break;   // not in view yet
+                        if (!SmokeWhereDrawn(smokePoint, out string off)) { SmokeFinish(false, off); return; }
                         Log.Info($"[smoke] '{smokeTarget}' görüldü, fare {smokePoint} noktasına");
                         PushMouse(SDL_EventType.SDL_EVENT_MOUSE_MOTION, smokePoint);
                         smokePhase = 1; smokeT = now;
@@ -451,13 +747,49 @@ namespace VrCommand.Desktop
                 case 1:   // look at it, then "double blink"
                     if (now - smokeT < 0.4) break;
                     if (tracker.Gazed != smokeTarget) { SmokeFinish(false, $"bakış eşleşmedi (bakılan: {tracker.Gazed ?? "yok"})"); return; }
-                    PushMouse(SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN, smokePoint);
-                    PushMouse(SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP, smokePoint);
+                    // A double-click (two quick clicks): one double blink, so the action must run once.
+                    for (int i = 0; i < 2; i++)
+                    {
+                        PushMouse(SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN, smokePoint);
+                        PushMouse(SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP, smokePoint);
+                    }
+                    smokeActions = actionsSent;
                     smokePhase = 2; smokeT = now;
                     break;
-                case 2:   // the click must have selected the target; then open the panels for the screenshot
+                case 2:   // the click must have selected the target
                     if (now - smokeT < 0.3) break;
                     if (LastSelectedQr != smokeTarget) { SmokeFinish(false, "tık QR seçmedi"); return; }
+                    if (actionsSent - smokeActions != 1) { SmokeFinish(false, $"çift tık {actionsSent - smokeActions} eylem çalıştırdı (1 olmalı)"); return; }
+                    smokeScans = scanner.ScanCount;
+                    smokePhase = cams.ShowingRoom ? 10 : 20; smokeT = now;
+                    break;
+                case 10:  // room: walk towards the table and turn a little, as with W and Q held for a quarter second
+                    for (int i = 0; i < 15; i++) world.Camera.Move(1f / 60f, forward: 1, strafe: 0, turn: 0.3f, look: 0, run: false);
+                    busyFrames = 3;
+                    smokePhase = 11; smokeT = now;
+                    break;
+                case 11:  // the room must have been rescanned from the new place and the target found there
+                    if (scanner.ScanCount > smokeScans && scanner.LastStamp == roomScanStamp && tracker.TryGet(smokeTarget, out var moved)
+                        && Picture.ImageToWindow(moved.Center, out var at) && Vector2.Distance(at, smokePoint) > 20f)
+                    {
+                        if (!SmokeWhereDrawn(at, out string off)) { SmokeFinish(false, off); return; }
+                        Log.Info($"[smoke] yürüdükten sonra '{smokeTarget}' yeni yerinde: {at}");
+                        // Gaze off the picture (onto the menu bar): codes expiring would otherwise change the gaze and
+                        // trigger a rescan, hiding a broken KeepAlive.
+                        PushMouse(SDL_EventType.SDL_EVENT_MOUSE_MOTION, new Vector2(4, 4));
+                        smokePhase = 12; smokeT = now; smokeScans = scanner.ScanCount;
+                    }
+                    else if (now - smokeT > 5) { SmokeFinish(false, "yürüdükten sonra oda yeniden taranmadı"); return; }
+                    break;
+                case 12:  // stand still for longer than the tracker forgets unseen codes: the room's codes must stay
+                    // Timed from the last scan result (moving the gaze triggers one), so a slow scan cannot hide it.
+                    if (scanner.ScanCount != smokeScans) { smokeScans = scanner.ScanCount; smokeT = now; }
+                    if (scanner.Busy || now - smokeT < tracker.ForgetAfter + 0.5) { busyFrames = Math.Max(busyFrames, 1); break; }
+                    if (!tracker.TryGet(smokeTarget, out var still)) { SmokeFinish(false, "dururken QR kayboldu (KeepAlive)"); return; }
+                    if (Picture.ImageToWindow(still.Center, out var back)) PushMouse(SDL_EventType.SDL_EVENT_MOUSE_MOTION, back);   // gaze marker in the screenshot
+                    smokePhase = 20; smokeT = now;
+                    break;
+                case 20:  // open the panels for the screenshot
                     cameraPanel.Open = dronePanel.Open = iotPanel.Open = true;
                     smokePhase = 3; smokeT = now; busyFrames = 10;
                     break;
@@ -467,18 +799,75 @@ namespace VrCommand.Desktop
                     busyFrames = 2; smokePhase = 4; smokeT = now;
                     break;
                 case 4:
-                    if (pendingScreenshot == null) SmokeFinish(true, "tamam");
+                    if (pendingScreenshot != null) break;
+                    if (!cams.ShowingRoom)   // camera: a long blink goes back to the passthrough
+                    {
+                        EyesReopened(2.0);
+                        if (!cams.ShowingRoom) { SmokeFinish(false, "uzun kırpma passthrough'a dönmedi"); return; }
+                    }
+                    SmokeFinish(true, "tamam");
                     break;
             }
+        }
+
+        /// <summary>
+        /// The QR to look at: a configured non-camera object (a camera's QR would switch to that camera, possibly a
+        /// live device): in the room the one nearest the view centre, otherwise the first. Else the unregistered sample.
+        /// </summary>
+        string SmokeTarget()
+        {
+            static bool IsCamera(ObjectEntry o) => string.Equals(o.type, "camera", StringComparison.OrdinalIgnoreCase);
+            var objects = AppConfig.Data.objects;
+            if (!cams.ShowingRoom)
+            {
+                foreach (var o in objects) if (!IsCamera(o) && !string.IsNullOrWhiteSpace(o.qr)) return o.qr;
+                return DemoSources.UnregisteredQr;
+            }
+            string best = DemoSources.UnregisteredQr;
+            float bestD = float.MaxValue;
+            var vp = world.Viewport;
+            var centre = new Vector2(vp.X + vp.W * 0.5f, vp.Y + vp.H * 0.5f);
+            foreach (var o in objects)
+            {
+                if (IsCamera(o)) continue;
+                var d = world.Devices.Find(x => x.Qr == o.qr);
+                if (d == null || !world.ProjectQr(d, out var a, out _, out var c, out _)) continue;
+                float dist = Vector2.Distance((a + c) * 0.5f, centre);
+                if (dist < bestD) { bestD = dist; best = o.qr; }
+            }
+            return best;
+        }
+
+        /// <summary>Room only: the scanner's position for the target must be where the room drew that code.</summary>
+        bool SmokeWhereDrawn(Vector2 found, out string why)
+        {
+            why = null;
+            if (!cams.ShowingRoom) return true;
+            var d = world.Devices.Find(x => x.Qr == smokeTarget);
+            if (d == null || !world.ProjectQr(d, out var tl, out var tr, out var br, out var bl)) { why = "hedef cihaz görünmüyor"; return false; }
+            var drawn = (tl + tr + br + bl) * 0.25f;
+            // Tight enough to catch a missing viewport offset (the menu bar, ~23 px); a correct mapping is within ~7 px
+            // (ZXing reports finder-pattern centres, not the code's centre).
+            float tolerance = Math.Max(8f, 0.08f * Vector2.Distance(tl, tr));
+            if (Vector2.Distance(found, drawn) <= tolerance) return true;
+            why = $"QR'ın bulunduğu yer {found}, çizildiği yer {drawn}: oda görüntüsü yanlış okunuyor";
+            return false;
         }
 
         void SmokeFinish(bool ok, string why)
         {
             smokeExit = ok ? 0 : 1;
             running = false;
-            double t = AppClock.Now;
             Console.WriteLine($"SMOKE {(ok ? "PASS" : "FAIL")}: {why}");
-            Console.WriteLine($"  arch={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture} video={SDL_GetCurrentVideoDriver()} renderer={SDL_GetRendererName(renderer)} font={ui.FontSource}");
+            PrintStats();
+        }
+
+        /// <summary>Run statistics for --smoke and --exit-after (one optional title line, then the figures).</summary>
+        void PrintStats(string title = null)
+        {
+            double t = AppClock.Now;
+            if (title != null) Console.WriteLine(title);
+            Console.WriteLine($"  mode={(cams.ShowingRoom ? "room" : immersive ? "camera-immersive" : "camera")} arch={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture} video={SDL_GetCurrentVideoDriver()} renderer={SDL_GetRendererName(renderer)} font={ui.FontSource}");
             Console.WriteLine($"  frames rendered={framesRendered}  avg UI CPU per frame={(framesRendered > 0 ? renderCpuMs / framesRendered : 0):F2} ms  run={t:F1} s");
             Console.WriteLine($"  video frames={cams.Source?.FrameCount ?? 0} ({video.Frame?.Width}x{video.Frame?.Height})  QR scans={scanner.ScanCount}  avg scan={scanner.AverageScanMs:F1} ms  QR seen={tracker.Count}");
             Console.WriteLine($"  selected QR='{LastSelectedQr}'  action='{LastActionInfo}'");
@@ -492,6 +881,7 @@ namespace VrCommand.Desktop
             drone.Dispose();
             iot.Dispose();
             video?.Dispose();
+            world.Dispose();
             ui?.Dispose();
             if (renderer != null) SDL_DestroyRenderer(renderer);
             if (window != null) SDL_DestroyWindow(window);

@@ -45,6 +45,18 @@ namespace VrCommand.Desktop.Tests
             Assert.Equal(4200, c.iot.port);
             Assert.Equal("tcp:127.0.0.1:5760", c.vehicle.connection);
         }
+
+        [Fact]
+        public void WarnsAboutFilesUnityCannotRead()
+        {
+            Assert.Null(AppConfig.UnityProblems(File.ReadAllText(RepoConfig())));                 // the shipped file is fine
+            Assert.NotNull(AppConfig.UnityProblems("{ \"ffmpegPath\": \"ffmpeg\", /* comment */ }"));
+            Assert.NotNull(AppConfig.UnityProblems("{ \"cameras\": [], }"));                      // trailing comma
+            string w = AppConfig.UnityProblems("{ \"Cameras\": [], \"objects\": [ { \"QR\": \"x\" } ], \"iot\": { \"port\": 1 } }");
+            Assert.Contains("Cameras → cameras", w);
+            Assert.Contains("objects[0].QR → qr", w);
+            Assert.DoesNotContain("port", w);
+        }
     }
 
     public class QrTrackerTests
@@ -94,6 +106,84 @@ namespace VrCommand.Desktop.Tests
             t.Update(2.0, null, 0, null);
             Assert.Equal(0, t.Count);
         }
+
+        [Fact]
+        public void SlowRoomScanDeliversLiveCodesCameraKeepsUnitysTiming()
+        {
+            var room = new QrTracker { ForgetAfter = 1.5f, ReplaceOnScan = true };
+            room.Update(2.0, new[] { Hit("a", 0, 0) }, 0.0, null);           // a scan started at 0 arrives at 2 s
+            Assert.Equal(1, room.Count);
+            var cam = new QrTracker { ForgetAfter = 1.5f };
+            cam.Update(1.0, new[] { Hit("a", 0, 0) }, 0.0, null);
+            cam.Update(1.6, null, 0.0, null);                                 // QrGazeSender: aged from the scan's start
+            Assert.Equal(0, cam.Count);
+        }
+
+        [Fact]
+        public void KeepAliveKeepsOnlyTheLatestScansCodes()
+        {
+            var t = new QrTracker { ForgetAfter = 1.5f, ReplaceOnScan = false };
+            t.Update(0, new[] { Hit("old", 0, 0) }, 0, null);
+            t.Update(1.0, new[] { Hit("new", 300, 0) }, 1.0, null);
+            for (double now = 1.2; now < 5; now += 0.2) { t.KeepAlive(now); t.Update(now, null, 1.0, null); }
+            Assert.True(t.TryGet("new", out _));                              // still in the unchanged picture
+            Assert.False(t.TryGet("old", out _));                             // not in the latest scan: expires
+        }
+
+        [Fact]
+        public void ReplaceOnScanDropsCodesTheNewScanDidNotSee()
+        {
+            var t = new QrTracker { ReplaceOnScan = true };
+            t.Update(0, new[] { Hit("a", 0, 0), Hit("b", 300, 0) }, 0, null);
+            t.Update(0.2, new[] { Hit("b", 320, 0) }, 0.2, null);
+            Assert.False(t.TryGet("a", out _));
+            Assert.True(t.TryGet("b", out var b));
+            Assert.Equal(320, b.Min.X);
+            t.ReplaceOnScan = false;
+            t.Update(0.4, new[] { Hit("c", 600, 0) }, 0.4, null);             // camera mode: merge
+            Assert.True(t.TryGet("b", out _) && t.TryGet("c", out _));
+        }
+    }
+
+    public class HeadsetViewTests
+    {
+        [Fact]
+        public void NoImmersiveOptionParses()
+        {
+            Assert.True(Options.Parse(new[] { "--no-immersive" }, out var err).NoImmersive);
+            Assert.Null(err);
+            Assert.False(Options.Parse(new string[0], out _).NoImmersive);
+            Options.Parse(new[] { "--view", "2d" }, out err);
+            Assert.NotNull(err);                                              // removed option
+        }
+
+        [Fact]
+        public void PassthroughRoomIsTheDefaultAndClosingACameraReturnsToIt()
+        {
+            var cams = new CameraService();
+            cams.Load(new AppConfigData { cameras = new[] { new CameraEntry { id = "uzak", url = "tcp://127.0.0.1:1", hfov = 50 } } });
+            Assert.True(cams.ShowingRoom);
+            Assert.Equal(DemoSources.QrId, cams.Active.id);
+            Assert.True(cams.Open(DemoSources.QrId));                        // opening the room needs no ffmpeg
+            Assert.True(cams.ShowingRoom);
+            Assert.Null(cams.Source);
+            Assert.False(cams.Open("yok"));                                   // unknown id: stays in the room
+            Assert.True(cams.ShowingRoom);
+        }
+
+        [Fact]
+        public unsafe void CameraPanelIsAsWideAsTheCamerasFieldOfView()
+        {
+            var cam = new VrCommand.Desktop.Scene.Camera3D();                 // 60° vertical field of view
+            Assert.Equal(690f, cam.PanelWidth(60f, 690f), 1);                // 60° wide → as wide as the view is tall
+            float w62 = cam.PanelWidth(62f, 690f);
+            Assert.InRange(w62, 718f, 719f);                                  // 690 · tan 31° / tan 30°
+            Assert.Equal(w62, cam.PanelWidth(0f, 690f));                      // no hfov: Unity's 62°
+            var view = new VideoView(null);
+            view.LayoutCentered(new Vector2(640, 375), w62);
+            Assert.Equal(new Vector2(640, 375), view.DestMin + view.DestSize * 0.5f);
+            Assert.Equal(w62 * 9f / 16f, view.DestSize.Y, 2);                 // no frame yet: 16:9
+        }
     }
 
     public class QrScannerTests
@@ -125,6 +215,36 @@ namespace VrCommand.Desktop.Tests
             var hits = new QrScanner().ScanNow(luma, w, h, null);
             Assert.Equal(DemoSources.QrTexts(cfg).OrderBy(s => s), hits.Select(x => x.Text).OrderBy(s => s));
             Assert.All(hits, x => Assert.True(x.Size > 50 && x.Min.X >= 0 && x.Max.X <= w));
+        }
+
+        [Fact]
+        public void TilePassReadsCodesStandingSideBySide()
+        {
+            // Devices in a row seen from above, as in the passthrough room: each code a keystoned quad (top edge
+            // narrower, sides leaning). ZXing's multi-code pass alone misses some of these.
+            const int w = 1280, h = 400, size = 120, gap = 110;
+            var luma = Enumerable.Repeat((byte)90, w * h).ToArray();
+            var texts = new[] { "masa_lambasi", "rpi_kamera", "kpi5_kamera", "kayitsiz_ornek" };
+            for (int i = 0; i < texts.Length; i++)
+            {
+                var m = VrCommand.Desktop.Scene.World3D.QrModules(texts[i]);
+                int n = m.GetLength(0);
+                float left = 60 + i * (size + gap), lean = (i - 1.5f) * 8f, top = 130;
+                for (int y = 0; y < size; y++)
+                    for (int x = -20; x < size + 20; x++)
+                    {
+                        float v = (float)y / size;
+                        float rowW = size * (0.9f + 0.1f * v);                   // keystone: narrower at the top
+                        float rowX = left + (size - rowW) / 2 + lean * (1 - v);  // and leaning
+                        float u = (x + left - rowX) / rowW;
+                        if (u < 0 || u >= 1) continue;
+                        int px = (int)(left + x), py = (int)(top + y);
+                        luma[py * w + px] = m[(int)(u * n), (int)(v * n)] ? (byte)20 : (byte)244;
+                    }
+            }
+            var withTiles = new QrScanner { TileEvery = 1 }.ScanNow(luma, w, h, null);
+            // (ZXing 0.16's multi-code pass alone reads only some of these; not asserted, so a better ZXing passes too.)
+            Assert.Equal(texts.OrderBy(s => s), withTiles.Select(x => x.Text).OrderBy(s => s));
         }
 
         [Fact]
@@ -249,6 +369,16 @@ namespace VrCommand.Desktop.Tests
             };
             Assert.True(actions.Send(actions.Find("kam"), out _));
             Assert.Equal("rpi_kamera", opened);
+        }
+
+        [Fact]
+        public void IotObjectWithHubOffSaysSoLikeUnity()
+        {
+            bool tried = false;
+            var actions = new ObjectActions(null, _ => false, _ => { tried = true; return true; }) { IotEnabled = () => false };
+            Assert.False(actions.Send(new ObjectEntry { qr = "l", type = "iot", command = "lamba1" }, out string info));
+            Assert.Equal("IoT menüsü yok (vr_command.json → iot.enabled?)", info);
+            Assert.False(tried);
         }
     }
 }

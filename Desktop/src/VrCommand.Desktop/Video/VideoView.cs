@@ -6,10 +6,10 @@ using static SDL.SDL3;
 namespace VrCommand.Desktop.Video
 {
     /// <summary>
-    /// Shows the newest video frame letterboxed in the window. Frames are uploaded as an SDL IYUV texture,
+    /// Shows the newest video frame as the head-locked camera panel. Frames are uploaded as an SDL IYUV texture,
     /// so the YUV→RGB conversion happens on the GPU. Also maps window pixels ↔ image pixels (for gaze/QR).
     /// </summary>
-    public sealed unsafe class VideoView : IDisposable
+    public sealed unsafe class VideoView : IDisposable, IPictureView
     {
         readonly SDL_Renderer* renderer;
         SDL_Texture* texture;
@@ -52,13 +52,12 @@ namespace VrCommand.Desktop.Video
             texW = texH = 0;
         }
 
-        public void Layout(Vector2 areaMin, Vector2 areaSize)
+        /// <summary>Places the image centred on <paramref name="center"/>, <paramref name="width"/> pixels wide.</summary>
+        public void LayoutCentered(Vector2 center, float width)
         {
-            if (front == null) { DestMin = areaMin; DestSize = areaSize; return; }
-            float s = Math.Min(areaSize.X / front.Width, areaSize.Y / front.Height);
-            var size = new Vector2(front.Width * s, front.Height * s);
-            DestMin = areaMin + (areaSize - size) * 0.5f;
-            DestSize = size;
+            float aspect = front == null ? 16f / 9f : (float)front.Width / front.Height;
+            DestSize = new Vector2(width, width / aspect);
+            DestMin = center - DestSize * 0.5f;
         }
 
         public void Draw()
@@ -78,8 +77,11 @@ namespace VrCommand.Desktop.Video
             return true;
         }
 
-        public Vector2 ImageToWindow(Vector2 img) =>
-            front == null ? img : DestMin + img / new Vector2(front.Width, front.Height) * DestSize;
+        public bool ImageToWindow(Vector2 img, out Vector2 win)
+        {
+            win = front == null ? img : DestMin + img / new Vector2(front.Width, front.Height) * DestSize;
+            return front != null;
+        }
 
         public float ImageScale => front == null ? 1f : DestSize.X / front.Width;
 

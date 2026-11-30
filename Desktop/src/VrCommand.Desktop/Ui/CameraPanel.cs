@@ -19,17 +19,20 @@ namespace VrCommand.Desktop.Ui
             ImGui.SetNextWindowPos(vp.WorkPos + new Vector2(vp.WorkSize.X - 10, 10), ImGuiCond.FirstUseEver, new Vector2(1, 0));
             if (ImGui.Begin("Kameralar", ref Open, ImGuiWindowFlags.AlwaysAutoResize))
             {
-                if (ImGui.Selectable("Görüntü yok (kamerayı kapat)  [V]", cams.Active == null)) cams.Close();
+                // Unity's camera list starts with "Passthrough (gözlük)"; here passthrough is the built-in room.
+                if (ImGui.Selectable(cams.Room.DisplayName + "  [V]", cams.ShowingRoom)) cams.Close();
+                if (ImGui.IsItemHovered()) Txt.Tooltip("Gözlüğün kendi kamerası yerine sanal oda: masadaki cihazların üstünde QR kodları var");
                 bool builtInHeader = false;
                 foreach (var c in cams.Entries)
                 {
+                    if (c == cams.Room) continue;
                     if (c.builtIn && !builtInHeader) { ImGui.SeparatorText("Yerleşik"); builtInHeader = true; }
                     if (ImGui.Selectable(c.DisplayName + "##" + c.id, cams.Active == c)) cams.Open(c);
                     if (ImGui.IsItemHovered()) Txt.Tooltip($"{(string.IsNullOrEmpty(c.format) ? "" : c.format + "  ")}{c.url}");
                 }
                 ImGui.Separator();
                 var src = cams.Source;
-                if (src == null) Txt.Disabled("Kamera seçilmedi");
+                if (src == null) Txt.Disabled("Passthrough (sanal oda): W A S D ile yürü, QR'a bak ve tıkla");
                 else
                 {
                     double age = cams.FrameAge;

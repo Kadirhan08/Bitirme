@@ -18,6 +18,9 @@ namespace VrCommand.Desktop.Services
         readonly Func<string, bool> openCamera;
         readonly Func<string, bool> openIotDevice;
 
+        /// <summary>False when the IoT hub is off (iot.enabled false or failed to start).</summary>
+        public Func<bool> IotEnabled = () => true;
+
         /// <summary>vr_command.json → objects (replaceable for tests).</summary>
         public Func<ObjectEntry[]> ConfigObjects = () => AppConfig.Data.objects;
 
@@ -56,6 +59,7 @@ namespace VrCommand.Desktop.Services
                     return SendUdp(o, name, out info);
                 case "iot":
                 {
+                    if (!IotEnabled()) { info = "IoT menüsü yok (vr_command.json → iot.enabled?)"; return false; }
                     bool ok = openIotDevice(o.command);
                     info = ok ? name + " paneli açıldı" : "IoT cihazı yok ya da kendini tanıtmadı: " + o.command;
                     return ok;

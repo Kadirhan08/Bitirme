@@ -13,6 +13,7 @@ namespace VrCommand.Desktop.Ui
     {
         public bool Open;
         string selectedId;
+        string pendingFocusId;   // a not-yet-approved device opened from a QR: its approval card is shown first
         bool focusNext;
         readonly Dictionary<string, float> sliderEdits = new Dictionary<string, float>();
         readonly IotService service;
@@ -41,7 +42,10 @@ namespace VrCommand.Desktop.Ui
         {
             var d = Hub?.GetDevice(id);
             if (d == null) { Toasts.Show("IoT cihazı yok: " + id, Colors.Red); return false; }
-            Open = true; selectedId = id; focusNext = true;
+            Open = true; focusNext = true;
+            // Unity IotMenu.OpenDevice: a pending device opens its approval screen, an accepted one its controls.
+            if (d.Approval == IotApproval.Pending) pendingFocusId = id;
+            else { selectedId = id; pendingFocusId = null; }
             return true;
         }
 
@@ -59,10 +63,13 @@ namespace VrCommand.Desktop.Ui
                 Txt.Disabled("Hub: " + service.Status);
 
                 var pending = hub.GetDevices(IotApproval.Pending);
+                if (pendingFocusId != null && pending.All(x => x.Id != pendingFocusId)) pendingFocusId = null;   // decided
                 if (pending.Count > 0)
                 {
                     ImGui.SeparatorText("Onay bekleyen cihazlar");
-                    foreach (var d in pending) DrawApproval(hub, d);
+                    var focused = pending.FirstOrDefault(x => x.Id == pendingFocusId);
+                    if (focused != null) DrawApproval(hub, focused, true);
+                    foreach (var d in pending) if (d != focused) DrawApproval(hub, d, false);
                 }
 
                 ImGui.SeparatorText("Cihazlar");
@@ -94,13 +101,14 @@ namespace VrCommand.Desktop.Ui
             ImGui.End();
         }
 
-        void DrawApproval(IotHub hub, IotDevice d)
+        void DrawApproval(IotHub hub, IotDevice d, bool focused)
         {
             ImGui.PushID("approve" + d.Id);
+            if (focused) Txt.Colored(Colors.Cyan, "▸ QR ile açıldı: önce onaylayın");
             Txt.Colored(Colors.Yellow, $"Yeni cihaz: {d.DisplayName}");
             Txt.Disabled($"{d.Type}  ·  {d.Id}  ·  {d.Endpoint?.Address}");
             Txt.Wrapped("Komutlar: " + string.Join(", ", d.Commands.Select(c => c.Label)));
-            if (ImGui.Button("Kabul et")) { hub.Accept(d.Id); Toasts.Show(d.DisplayName + " kabul edildi", Colors.Green); selectedId = d.Id; }
+            if (ImGui.Button("Kabul et")) { hub.Accept(d.Id); Toasts.Show(d.DisplayName + " kabul edildi", Colors.Green); selectedId = d.Id; pendingFocusId = null; }
             ImGui.SameLine();
             if (ImGui.Button("Reddet")) { hub.Reject(d.Id); Toasts.Show(d.DisplayName + " reddedildi", Colors.Orange); }
             ImGui.PopID();
