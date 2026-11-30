@@ -8,7 +8,7 @@ The **mouse is the gaze point**. A **left click on the picture is a double blink
 code you are looking at. This goes further than the Unity app's mouse fallback, where the mouse only
 drives the HUD buttons and selecting a QR code needs the real eye tracker.
 
-![Desktop app in the 3D room: the built-in QR demo on the screen, gazed QR highlighted, drone/camera/IoT panels](docs/screenshot.png)
+![Desktop app: built-in QR demo source, gazed QR highlighted, drone/camera/IoT panels](docs/screenshot.png)
 
 | Feature | Behaviour (same as the Unity app) |
 |---|---|
