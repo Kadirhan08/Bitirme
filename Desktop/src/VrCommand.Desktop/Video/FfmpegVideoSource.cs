@@ -31,7 +31,8 @@ namespace VrCommand.Desktop.Video
     /// Desktop port of Assets/Scripts/Cameras/FfmpegVideoSource.cs. Differences for weak machines:
     /// ffmpeg emits yuv420p instead of rgba (2.7x less data through the pipe and to the GPU),
     /// frames are triple-buffered (no per-frame copy on the main thread), and the luma plane doubles
-    /// as the greyscale image for QR scanning.
+    /// as the greyscale image for QR scanning. Like Unity, it waits for the first frame as long as ffmpeg
+    /// runs and does not reconnect when the stream ends.
     /// </summary>
     public sealed class FfmpegVideoSource : IDisposable
     {
@@ -203,8 +204,19 @@ namespace VrCommand.Desktop.Video
             try
             {
                 var stdout = p.StandardOutput.BaseStream;
-                var waitUntil = DateTime.UtcNow.AddSeconds(30);
-                while (!outputSeen && !stopping && !p.HasExited && DateTime.UtcNow < waitUntil) Thread.Sleep(5);
+                // Wait for the frame size as long as ffmpeg runs, as Unity does: a stream may start much later (a UDP
+                // listener waiting for the Pi). Older ffmpeg logs may print only the input size: use it once it has
+                // been known for 2 s without an output line.
+                DateTime? inputSince = null;
+                while (!outputSeen && !stopping && !p.HasExited)
+                {
+                    if (inW > 0 && MaxWidth <= 0)
+                    {
+                        inputSince ??= DateTime.UtcNow;
+                        if (DateTime.UtcNow - inputSince.Value > TimeSpan.FromSeconds(2)) break;
+                    }
+                    Thread.Sleep(5);
+                }
                 if (!outputSeen && inW > 0 && MaxWidth <= 0) { outW = inW; outH = inH; }   // older ffmpeg log formats
                 int fw = outW, fh = outH;
                 if (fw == 0 || fh == 0) return;

@@ -20,8 +20,8 @@ around it.
 |---|---|
 | Passthrough | No headset camera: a 3D room whose devices carry QR codes, scanned like the headset camera |
 | Cameras | `vr_command.json → cameras` through ffmpeg (RPi stream, RTSP, USB webcam via `v4l2`), on a head-locked panel as wide as the camera's `hfov`, black around it (`immersive`) |
-| QR objects | Look at a QR and click: `udp` command, `camera` switch, or `iot` panel. An IoT device that announced the QR takes precedence. |
-| Drone | MAVLink to ArduPilot/SITL, the same commands and safety rules, and the external intent (EEG) UDP port |
+| QR objects | Look at a QR and click: `udp` command, `camera` switch, or `iot` panel (a device still waiting for approval opens its approval card). An IoT device that announced the QR takes precedence. Same timings as Unity's scene (codes kept 1 s after last seen, the gazed code selectable 1.2 s after looking away) and a "QR algılandı" notice for each new code. |
+| Drone | MAVLink to ArduPilot/SITL, the same commands and safety rules, and the external intent (EEG) UDP port. The keyboard keys are the Unity app's, but Unity only enables them in the Editor; here they always work (switch them off in the Drone panel) |
 | IoT hub | Signed UDP hub: approve new devices, live controls (toggle/slider/enum/button) |
 
 **Not included:** headset eye tracking and the real headset-camera passthrough (that part stays on Windows), and the
@@ -77,7 +77,8 @@ then the file next to the binary, then `Assets/StreamingAssets/vr_command.json` 
 | Input | Action |
 |---|---|
 | Mouse | gaze (red marker; turns yellow on a QR) |
-| Left click, or `B` | double blink: run the gazed QR's action |
+| Left click, or `B` | double blink, on release like Unity's blink detector: run the gazed QR's action. A real double blink cannot repeat within about half a second, so a second click within 0.5 s is ignored (a double-click does not toggle twice) |
+| Hold left click or `B` for 1.5–2.5 s | long blink (Unity `toggleWithLongBlink`): from a camera back to the passthrough room |
 | `V` / `H` | close the camera, back to the passthrough room (as in the VR app) |
 | `I` | around the camera panel: black, or a sky and ground like Unity's default procedural skybox (Unity's `immersive` on/off; `--no-immersive` starts with the skybox). As in Unity, the passthrough room never shows behind a camera |
 | `Tab` | telemetry overlay on/off |
@@ -169,7 +170,7 @@ user must be in the `video`, `render` and `input` groups (the default `pi` user 
 ## Testing
 
 ```bash
-dotnet test                                                   # shared Core, desktop logic, 3D, fake device (45 tests)
+dotnet test                                                   # shared Core, desktop logic, 3D, fake device (47 tests)
 dotnet run --project src/VrCommand.Desktop -- --smoke 30 --screenshot smoke.png              # passthrough room
 dotnet run --project src/VrCommand.Desktop -- --smoke 30 --camera qr_sheet                   # camera panel (ffmpeg)
 dotnet run --project src/VrCommand.Desktop -- --camera kpi5_kamera --exit-after 8 --screenshot live.png
@@ -202,4 +203,7 @@ exits 0/1.
 - When run from the repo, the IoT approval file (`iot.devicesFile`) is written next to the config in
   `Assets/StreamingAssets/`, the same place the Unity app writes it. Approvals are therefore shared
   between the two apps on the same machine.
+- The config loader here also accepts comments, trailing commas and any key casing; Unity's JsonUtility does
+  not (it falls back to defaults, or ignores a wrongly cased key). The app warns at start when the file would
+  not load the same way in Unity.
 - The UI text is Turkish, matching the Unity app and the shared Core's messages.

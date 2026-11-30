@@ -15,14 +15,16 @@ namespace VrCommand.Desktop.Qr
     }
 
     /// <summary>
-    /// Gaze-to-QR matching, ported 1:1 from Assets/Scripts/QrGazeSender.cs (Update / FindGazedQr / NearestQr /
-    /// OnDoubleBlink). No rendering or threading here so it can be unit-tested; "gaze" is the mouse on the desktop.
+    /// Gaze-to-QR matching, ported from Assets/Scripts/QrGazeSender.cs (Update / FindGazedQr / NearestQr /
+    /// OnDoubleBlink) with MainScene's values. Desktop additions for the passthrough room: ReplaceOnScan and
+    /// KeepAlive. No rendering or threading here so it can be unit-tested; "gaze" is the mouse on the desktop.
     /// </summary>
     public sealed class QrTracker
     {
-        public float ForgetAfter = 1.5f;     // keep a QR this long after the reader last saw it (it misses some frames)
+        // Defaults are MainScene's QrGazeSender values (they override the script's 1.5 / 1.5).
+        public float ForgetAfter = 1.0f;     // keep a QR this long after the reader last saw it (it misses some frames)
         public float BoxMargin = 0.35f;      // gaze tolerance around the box (~1° eye-tracker error in VR)
-        public float GazeHoldTime = 1.5f;    // the last gazed QR stays selectable this long (eyes close while blinking)
+        public float GazeHoldTime = 1.2f;    // the last gazed QR stays selectable this long (eyes close while blinking)
         public float DoubleBlinkSnap = 1.0f; // if nothing is gazed, accept the nearest QR within this many QR sizes
         public bool ReplaceOnScan;           // desktop room: a scan lists everything in view, so it replaces the tracks
 

@@ -48,6 +48,15 @@ namespace VrCommand.Desktop
         double roomRetryAt = double.PositiveInfinity;   // a failed scan is tried again a second later
         bool roomStale;
         bool roomScanRequested;
+
+        // Blinks. A press of the left button (or B) is the eyes closing, the release is them reopening; Unity's
+        // BlinkDetector also fires on reopening. Short press = double blink; 1.5–2.5 s = long blink (MainScene
+        // longMin/longMax), which closes a camera like GazeOnCameraFeed.toggleWithLongBlink. A real double blink
+        // cannot repeat within about half a second, so neither can a click (a double-click must not toggle twice).
+        const double LongBlinkMin = 1.5, LongBlinkMax = 2.5, DoubleBlinkCooldown = 0.5, FlashTime = 0.5;
+        double eyesClosedAt = double.NaN, lastDoubleBlink = double.NegativeInfinity;
+        int actionsSent;
+        readonly System.Collections.Generic.HashSet<string> seenQrs = new System.Collections.Generic.HashSet<string>(), nowQrs = new System.Collections.Generic.HashSet<string>();
         FfmpegVideoSource lastSource;
         double modeSince = double.NegativeInfinity;   // scans older than this belong to the previous picture
         readonly System.Collections.Generic.List<(string, string)> roomQrs = new System.Collections.Generic.List<(string, string)>();
@@ -130,12 +139,14 @@ namespace VrCommand.Desktop
                     return dev == null ? null : new ObjectEntry { qr = qr, name = dev.DisplayName, type = "iot", command = dev.Id };
                 },
                 id => cams.Open(id),
-                id => iotPanel.OpenDevice(id));
+                id => iotPanel.OpenDevice(id))
+            { IotEnabled = () => iot.Hub != null };
 
             RefreshRoomQrs();
             world.Camera.Reset();   // the start position depends on how many devices are on the table
 
             if (AppConfig.LoadError != null) Toasts.Show(AppConfig.LoadError, Colors.Yellow, 6);
+            if (AppConfig.UnityWarning != null) Toasts.Show(AppConfig.UnityWarning, Colors.Yellow, 10);
             cams.Open(string.IsNullOrEmpty(opt.Camera) ? DemoSources.QrId : opt.Camera);   // default: passthrough room
             statsT0 = AppClock.Now;
         }
@@ -222,6 +233,7 @@ namespace VrCommand.Desktop
                 var hits = stamp >= modeSince && stamp != failed ? scanner.LastHits : null;
                 tracker.Update(now, hits, stamp, roomStale ? null : gazePx);
                 if (tracker.Gazed != lastGazed) { lastGazed = tracker.Gazed; activity = true; }
+                if (AnnounceNewQrs()) activity = true;
 
                 if (activity) busyFrames = 3;   // ImGui needs a couple of frames to settle hover/animation state
                 bool tick = now - lastRender > 0.25;   // telemetry / status text refresh while idle
@@ -384,14 +396,18 @@ namespace VrCommand.Desktop
                 case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN:
                     mouse = new Vector2(e.button.x, e.button.y) * ui.PixelScale;
                     mouseInWindow = true;
-                    if (e.button.button == 1 && !uiMouse) { UpdateGaze(); DoubleBlink(); }
+                    if (e.button.button == 1 && !uiMouse) EyesClosed();
                     if (e.button.button == 3 && !uiMouse) looking = true;
                     break;
                 case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP:
+                    if (e.button.button == 1) EyesReopened();
                     if (e.button.button == 3) looking = false;
                     break;
                 case SDL_EventType.SDL_EVENT_KEY_DOWN:
                     if (!e.key.repeat && !uiKeys) Shortcut(e.key.scancode, e.key.mod);
+                    break;
+                case SDL_EventType.SDL_EVENT_KEY_UP:
+                    if (e.key.scancode == SDL_Scancode.SDL_SCANCODE_B) EyesReopened();
                     break;
             }
         }
@@ -405,14 +421,14 @@ namespace VrCommand.Desktop
                 case SDL_Scancode.SDL_SCANCODE_TAB: dronePanel.ShowTelemetry = !dronePanel.ShowTelemetry; return;
                 case SDL_Scancode.SDL_SCANCODE_V:
                 case SDL_Scancode.SDL_SCANCODE_H: cams.Close(); return;      // Unity: back to passthrough
-                case SDL_Scancode.SDL_SCANCODE_B: DoubleBlink(); return;      // keyboard "double blink" at the cursor
+                case SDL_Scancode.SDL_SCANCODE_B: EyesClosed(); return;       // keyboard "blink" at the cursor (on release)
                 case SDL_Scancode.SDL_SCANCODE_F11: ToggleFullscreen(); return;
                 case SDL_Scancode.SDL_SCANCODE_F12: pendingScreenshot = $"vrcommand-{DateTime.Now:yyyyMMdd-HHmmss}.png"; return;
                 case SDL_Scancode.SDL_SCANCODE_I: immersive = !immersive; return;   // Unity immersiveKey
                 case SDL_Scancode.SDL_SCANCODE_C: world.Camera.Reset(); return;
             }
             if (!dronePanel.KeyboardShortcuts) return;
-            string word = sc switch   // same keys as VehicleLinkBehaviour.Keyboard()
+            string word = sc switch   // same keys as VehicleLinkBehaviour.Keyboard() (which Unity enables only in the Editor)
             {
                 SDL_Scancode.SDL_SCANCODE_T => "takeoff",
                 SDL_Scancode.SDL_SCANCODE_L => "land",
@@ -443,11 +459,61 @@ namespace VrCommand.Desktop
             if (free && Picture.WindowToImage(mouse, out var img)) gazePx = img;
         }
 
+        void EyesClosed()
+        {
+            if (!double.IsNaN(eyesClosedAt)) return;
+            UpdateGaze();
+            eyesClosedAt = AppClock.Now;
+        }
+
+        /// <summary>The eyes reopen after <paramref name="closedFor"/> seconds (default: since the press).</summary>
+        void EyesReopened(double closedFor = double.NaN)
+        {
+            if (double.IsNaN(closedFor))
+            {
+                if (double.IsNaN(eyesClosedAt)) return;   // the press was on a panel, not on the picture
+                closedFor = AppClock.Now - eyesClosedAt;
+            }
+            eyesClosedAt = double.NaN;
+            double now = AppClock.Now;
+            if (closedFor >= LongBlinkMin && closedFor <= LongBlinkMax) { LongBlink(); return; }
+            if (closedFor > LongBlinkMax) return;          // too long for either (BlinkDetector ignores it too)
+            if (now - lastDoubleBlink < DoubleBlinkCooldown) { Log.Info("[QR] çift kırpma çok erken, yok sayıldı"); return; }
+            lastDoubleBlink = now;
+            UpdateGaze();
+            DoubleBlink();
+        }
+
+        /// <summary>GazeOnCameraFeed.OnLongBlink: back from a camera to the passthrough (nothing in the passthrough).</summary>
+        void LongBlink()
+        {
+            busyFrames = 3;
+            if (cams.ShowingRoom) return;
+            Log.Info("[Kamera] uzun kırpma → passthrough");
+            cams.Close();
+        }
+
+        /// <summary>QrGazeSender: a cyan "QR algılandı" notice whenever a code appears that was not there a moment ago.</summary>
+        bool AnnounceNewQrs()
+        {
+            nowQrs.Clear();
+            string fresh = null;
+            foreach (var q in tracker.Visible)
+            {
+                nowQrs.Add(q.Text);
+                if (!seenQrs.Contains(q.Text)) fresh = fresh == null ? Short(q.Text) : fresh + ", " + Short(q.Text);
+            }
+            seenQrs.Clear();
+            seenQrs.UnionWith(nowQrs);
+            // Unity shows one notification line at a time: codes that appear together share one notice.
+            if (fresh != null) Toasts.Show("QR algılandı: " + fresh, Colors.Cyan, 2.5);
+            return fresh != null;
+        }
+
         /// <summary>QrGazeSender.OnDoubleBlink: select the gazed (or held, or nearest) QR and run its action.</summary>
         void DoubleBlink()
         {
             double now = AppClock.Now;
-            flashUntil = now + 0.25;
             busyFrames = 3;
             // Stale room boxes are not where the codes are now: only a held QR can be selected then.
             string qr = tracker.Select(now, roomStale ? null : gazePx, out bool snapped);
@@ -467,6 +533,8 @@ namespace VrCommand.Desktop
                 Log.Info("[QR] QR için kayıtlı nesne yok: " + qr);
                 return;
             }
+            flashUntil = now + FlashTime;   // Unity flashes the gaze marker only when the QR has an action
+            actionsSent++;
             bool ok = actions.Send(obj, out string info);
             LastActionInfo = info;
             Toasts.Show(info, ok ? Colors.Green : Colors.Red);
@@ -635,7 +703,7 @@ namespace VrCommand.Desktop
 
         // ---------------------------------------------------------------- headless self-test
 
-        int smokePhase, smokeExit = 0;
+        int smokePhase, smokeExit = 0, smokeActions;
         long smokeScans;
         double smokeT;
         string smokeTarget;
@@ -679,13 +747,19 @@ namespace VrCommand.Desktop
                 case 1:   // look at it, then "double blink"
                     if (now - smokeT < 0.4) break;
                     if (tracker.Gazed != smokeTarget) { SmokeFinish(false, $"bakış eşleşmedi (bakılan: {tracker.Gazed ?? "yok"})"); return; }
-                    PushMouse(SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN, smokePoint);
-                    PushMouse(SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP, smokePoint);
+                    // A double-click (two quick clicks): one double blink, so the action must run once.
+                    for (int i = 0; i < 2; i++)
+                    {
+                        PushMouse(SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN, smokePoint);
+                        PushMouse(SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP, smokePoint);
+                    }
+                    smokeActions = actionsSent;
                     smokePhase = 2; smokeT = now;
                     break;
                 case 2:   // the click must have selected the target
                     if (now - smokeT < 0.3) break;
                     if (LastSelectedQr != smokeTarget) { SmokeFinish(false, "tık QR seçmedi"); return; }
+                    if (actionsSent - smokeActions != 1) { SmokeFinish(false, $"çift tık {actionsSent - smokeActions} eylem çalıştırdı (1 olmalı)"); return; }
                     smokeScans = scanner.ScanCount;
                     smokePhase = cams.ShowingRoom ? 10 : 20; smokeT = now;
                     break;
@@ -725,7 +799,13 @@ namespace VrCommand.Desktop
                     busyFrames = 2; smokePhase = 4; smokeT = now;
                     break;
                 case 4:
-                    if (pendingScreenshot == null) SmokeFinish(true, "tamam");
+                    if (pendingScreenshot != null) break;
+                    if (!cams.ShowingRoom)   // camera: a long blink goes back to the passthrough
+                    {
+                        EyesReopened(2.0);
+                        if (!cams.ShowingRoom) { SmokeFinish(false, "uzun kırpma passthrough'a dönmedi"); return; }
+                    }
+                    SmokeFinish(true, "tamam");
                     break;
             }
         }

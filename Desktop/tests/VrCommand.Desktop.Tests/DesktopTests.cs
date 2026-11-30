@@ -45,6 +45,18 @@ namespace VrCommand.Desktop.Tests
             Assert.Equal(4200, c.iot.port);
             Assert.Equal("tcp:127.0.0.1:5760", c.vehicle.connection);
         }
+
+        [Fact]
+        public void WarnsAboutFilesUnityCannotRead()
+        {
+            Assert.Null(AppConfig.UnityProblems(File.ReadAllText(RepoConfig())));                 // the shipped file is fine
+            Assert.NotNull(AppConfig.UnityProblems("{ \"ffmpegPath\": \"ffmpeg\", /* comment */ }"));
+            Assert.NotNull(AppConfig.UnityProblems("{ \"cameras\": [], }"));                      // trailing comma
+            string w = AppConfig.UnityProblems("{ \"Cameras\": [], \"objects\": [ { \"QR\": \"x\" } ], \"iot\": { \"port\": 1 } }");
+            Assert.Contains("Cameras → cameras", w);
+            Assert.Contains("objects[0].QR → qr", w);
+            Assert.DoesNotContain("port", w);
+        }
     }
 
     public class QrTrackerTests
@@ -357,6 +369,16 @@ namespace VrCommand.Desktop.Tests
             };
             Assert.True(actions.Send(actions.Find("kam"), out _));
             Assert.Equal("rpi_kamera", opened);
+        }
+
+        [Fact]
+        public void IotObjectWithHubOffSaysSoLikeUnity()
+        {
+            bool tried = false;
+            var actions = new ObjectActions(null, _ => false, _ => { tried = true; return true; }) { IotEnabled = () => false };
+            Assert.False(actions.Send(new ObjectEntry { qr = "l", type = "iot", command = "lamba1" }, out string info));
+            Assert.Equal("IoT menüsü yok (vr_command.json → iot.enabled?)", info);
+            Assert.False(tried);
         }
     }
 }

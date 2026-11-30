@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Linq;
 using System.IO;
 using System.Text.Json;
 using VrCommand.Desktop.Util;
@@ -102,9 +105,13 @@ namespace VrCommand.Desktop.Config
             return null;
         }
 
+        /// <summary>Set when the file loads here but Unity's stricter JsonUtility would not read it the same way.</summary>
+        public static string UnityWarning { get; private set; }
+
         public static void Load(string explicitPath)
         {
             LoadError = null;
+            UnityWarning = null;
             FilePath = Locate(explicitPath);
             try
             {
@@ -113,13 +120,19 @@ namespace VrCommand.Desktop.Config
                     LoadError = $"{explicitPath ?? FileName} bulunamadı, varsayılanlar kullanılıyor";
                     Data = new AppConfigData();
                 }
-                else Data = Parse(File.ReadAllText(FilePath));
+                else
+                {
+                    string text = File.ReadAllText(FilePath);
+                    Data = Parse(text);
+                    UnityWarning = UnityProblems(text);
+                }
             }
             catch (Exception e)
             {
                 LoadError = $"{FileName} okunamadı ({e.Message}), varsayılanlar kullanılıyor";
                 Data = new AppConfigData();
             }
+            if (UnityWarning != null) Log.Warn("[AppConfig] " + UnityWarning);
             if (LoadError != null) Log.Warn("[AppConfig] " + LoadError);
             else Log.Info($"[AppConfig] {FilePath}: {Data.cameras.Length} kamera, {Data.objects.Length} nesne, araç: {(Data.vehicle.enabled ? Data.vehicle.connection : "kapalı")}");
         }
@@ -135,6 +148,47 @@ namespace VrCommand.Desktop.Config
             d.gaze ??= new GazeOverrides();
             foreach (var c in d.cameras) c.builtIn = false;
             return d;
+        }
+
+        /// <summary>
+        /// This loader is lenient (comments, trailing commas, any key casing); Unity's JsonUtility is not: it fails
+        /// on comments and trailing commas (the Unity app then runs with defaults: no cameras, no objects) and
+        /// silently ignores a key whose casing differs from the field. Returns a warning, or null if Unity is fine.
+        /// </summary>
+        public static string UnityProblems(string text)
+        {
+            try { using var _ = JsonDocument.Parse(text); }
+            catch (JsonException e)
+            {
+                return $"Unity bu {FileName} dosyasını okuyamaz (yorum ya da fazladan virgül?): {e.Message}";
+            }
+            var wrong = new List<string>();
+            using (var doc = JsonDocument.Parse(text)) CheckKeys(doc.RootElement, typeof(AppConfigData), "", wrong);
+            if (wrong.Count == 0) return null;
+            return $"Unity {FileName} içinde şu anahtarları tanımaz (büyük/küçük harf): " + string.Join(", ", wrong.Take(4)) + (wrong.Count > 4 ? " …" : "");
+        }
+
+        static void CheckKeys(JsonElement e, Type t, string path, List<string> wrong)
+        {
+            if (e.ValueKind != JsonValueKind.Object) return;
+            var fields = t.GetFields(BindingFlags.Public | BindingFlags.Instance);
+            foreach (var p in e.EnumerateObject())
+            {
+                var f = fields.FirstOrDefault(x => x.Name == p.Name);
+                if (f == null)
+                {
+                    var near = fields.FirstOrDefault(x => string.Equals(x.Name, p.Name, StringComparison.OrdinalIgnoreCase));
+                    if (near != null) wrong.Add($"{path}{p.Name} → {near.Name}");
+                    continue;
+                }
+                var ft = f.FieldType;
+                if (ft.IsArray && ft.GetElementType().IsClass && ft.GetElementType() != typeof(string) && p.Value.ValueKind == JsonValueKind.Array)
+                {
+                    int i = 0;
+                    foreach (var item in p.Value.EnumerateArray()) CheckKeys(item, ft.GetElementType(), $"{path}{p.Name}[{i++}].", wrong);
+                }
+                else if (ft.IsClass && ft != typeof(string)) CheckKeys(p.Value, ft, $"{path}{p.Name}.", wrong);
+            }
         }
 
         /// <summary>Relative paths in the config are resolved against the config file's folder (Unity: StreamingAssets).</summary>

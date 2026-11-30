@@ -33,7 +33,7 @@ drone/IoT kodunu kullanır:
 | Çift kırpma | Gözler | Görüntüye sol tık |
 | Klasör | `Assets/` (Unity 2022.3.32f1) | `Desktop/` ([ayrıntılı belge](Desktop/README.md)) |
 
-> **Unity'de gözlük yoksa:** iki saniye göz verisi gelmezse fare HUD düğmelerine (Kameralar, Drone, IoT)
+> **Unity'de gözlük yoksa:** göz verisi hiç gelmemişse hemen, kesilirse iki saniye sonra fare HUD düğmelerine (Kameralar, Drone, IoT)
 > bakmanın yerine geçer ve sol tık çift kırpma sayılır. **QR seçimi ise gerçek göz izleyici ister.** Gözlüksüz
 > tam deneme için SDL uygulamasını kullanın; orada fare QR kodlarını da seçer.
 
@@ -114,7 +114,8 @@ değerini değiştirin** ve ESP32'lerdeki `IOT_KEY` ile aynı yapın; depodaki d
 | Girdi | İşlev |
 |---|---|
 | Fare | Bakış (QR üstünde sarıya döner) |
-| Sol tık / `B` | Çift kırpma: bakılan QR'ın eylemini çalıştır |
+| Sol tık / `B` | Çift kırpma: bakılan QR'ın eylemini çalıştır (bırakınca; çift tık tek sayılır) |
+| Sol tık / `B` 1,5–2,5 s basılı | Uzun kırpma: kameradan passthrough'a dön |
 | `V` / `H` | Kamerayı kapat, passthrough'a (sanal oda) dön |
 | `W` `A` `S` `D`, `Q`/`E`, `R`/`F`, sağ tık sürükle | Odada yürü, dön, yukarı/aşağı bak, etrafa bak (`Shift` koş, `C` başa dön) |
 | `I` | Kamera panelinin çevresi: siyah ya da Unity'nin varsayılan gökyüzü (Unity `immersive`) |
@@ -186,7 +187,7 @@ kullanın.
   arayüzde de onaylayıp kontrol edebilirsiniz.
 - **Raspberry Pi USB kamera:** `Desktop/tools/pi-camera-stream.sh` webcam'i TCP 5000'den yayınlar; ayarlarda
   `kpi5_kamera` olarak kayıtlı. Ayrıntılar: [Desktop/README.md](Desktop/README.md#raspberry-pi-usb-camera).
-- **Testler:** `cd Desktop && dotnet test` (45 test). Ekransız uçtan uca kontrol:
+- **Testler:** `cd Desktop && dotnet test` (47 test). Ekransız uçtan uca kontrol:
   `dotnet run --project src/VrCommand.Desktop -- --smoke 30`
 
 ---
@@ -220,7 +221,7 @@ The project has **two interfaces**. Both use the same config file
 | Double blink | Eyes | Left click on the picture |
 | Folder | `Assets/` (Unity 2022.3.32f1) | `Desktop/` ([detailed docs](Desktop/README.md)) |
 
-> **Unity without a headset:** after two seconds without eye data, the mouse stands in for gaze on the HUD
+> **Unity without a headset:** at once if no eye data ever arrived, or two seconds after it stops, the mouse stands in for gaze on the HUD
 > buttons (Cameras, Drone, IoT) and a left click counts as a double blink. **Selecting a QR code still needs
 > the real eye tracker.** For full testing without a headset, use the SDL app, where the mouse selects QR
 > codes too.
@@ -302,7 +303,8 @@ same value as `IOT_KEY` on the ESP32s; the value in the repo is only a placehold
 | Input | Action |
 |---|---|
 | Mouse | Gaze (turns yellow on a QR) |
-| Left click / `B` | Double blink: run the gazed QR's action |
+| Left click / `B` | Double blink: run the gazed QR's action (on release; a double-click counts once) |
+| Hold left click / `B` 1.5–2.5 s | Long blink: from a camera back to the passthrough |
 | `V` / `H` | Close the camera, back to the passthrough (virtual room) |
 | `W` `A` `S` `D`, `Q`/`E`, `R`/`F`, right-drag | Walk, turn, look up/down, look around in the room (`Shift` runs, `C` resets) |
 | `I` | Around the camera panel: black, or Unity's default skybox (Unity `immersive`) |
@@ -374,5 +376,5 @@ this is untested and the project's native plugins are Windows builds. Use the SD
   you can approve and control from either interface.
 - **Raspberry Pi USB camera:** `Desktop/tools/pi-camera-stream.sh` streams the webcam on TCP 5000; it is in the
   config as `kpi5_kamera`. Details: [Desktop/README.md](Desktop/README.md#raspberry-pi-usb-camera).
-- **Tests:** `cd Desktop && dotnet test` (45 tests). Headless end-to-end check:
+- **Tests:** `cd Desktop && dotnet test` (47 tests). Headless end-to-end check:
   `dotnet run --project src/VrCommand.Desktop -- --smoke 30`
