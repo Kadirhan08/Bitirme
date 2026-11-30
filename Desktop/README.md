@@ -1,8 +1,9 @@
 # VR Command: desktop / Raspberry Pi version
 
-A lightweight Linux (x86_64 and ARM64) version of the VR app's **mouse fallback**, built with
+A lightweight desktop version of the VR app for Linux (x86_64 and ARM64) and Windows, built with
 **SDL3 + Dear ImGui** instead of Unity. It runs on machines that cannot run Unity, including a
-Raspberry Pi 5. You can run it in a desktop window or full-screen without a desktop.
+Raspberry Pi 5, in a desktop window or full-screen without a desktop. The Windows build has not been tried on
+Windows yet.
 
 The window is the **headset view**. The **mouse is the gaze point** and a **left click is a double blink**: it
 selects the QR code you are looking at. This goes further than the Unity app's mouse fallback, where the mouse
@@ -24,13 +25,13 @@ around it.
 | Drone | MAVLink to ArduPilot/SITL, the same commands and safety rules, and the external intent (EEG) UDP port. The keyboard keys are the Unity app's, but Unity only enables them in the Editor; here they always work (switch them off in the Drone panel) |
 | IoT hub | Signed UDP hub: approve new devices, live controls (toggle/slider/enum/button) |
 
-**Not included:** headset eye tracking and the real headset-camera passthrough (that part stays on Windows), and the
-WeChat/OpenCV QR engine (ZXing is used instead; see *Raspberry Pi notes*).
+**Not included:** headset eye tracking and the real headset-camera passthrough (that part stays on Windows),
+and the WeChat/OpenCV QR engine (ZXing is used instead; see *Known limitations*).
 
 ## How it relates to the Unity project
 
 The desktop app's code lives entirely in this folder; under `Assets/` it only shares the config
-(`Assets/StreamingAssets/vr_command.json`, where e.g. the Pi camera entry was added) and the Core files below.
+(`Assets/StreamingAssets/vr_command.json`) and the Core files below.
 Unity only compiles `Assets/`, so it ignores this folder.
 
 ```
@@ -163,8 +164,8 @@ user must be in the `video`, `render` and `input` groups (the default `pi` user 
 - QR scanning runs on a background thread on the luma plane, at most 5 times per second, with only one
   scan in flight. A slow CPU lowers the QR update rate, not the UI frame rate. Every third scan also reads
   overlapping tiles one code at a time, painting each code it finds white and trying again (a few full-frame
-  passes in cost): ZXing's multi-code pass often misses codes standing side by side. The passthrough room is scanned only when the view changes, with the tiles
-  every time.
+  passes in cost): ZXing's multi-code pass often misses codes standing side by side. The passthrough room is
+  scanned only when the view changes, with the tiles every time.
 - `--smoke` and the *Performance* readout in the menu bar show frames/s, video frames/s and QR scan time.
 
 ## Testing
