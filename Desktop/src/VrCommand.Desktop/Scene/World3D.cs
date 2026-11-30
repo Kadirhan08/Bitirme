@@ -55,7 +55,7 @@ namespace VrCommand.Desktop.Scene
 
         static Vector4 Rgb(int r, int g, int b) => new Vector4(r / 255f, g / 255f, b / 255f, 1f);
 
-        // Draw order bookkeeping, reused every frame (no per-frame allocations: this runs at 30–60 fps on a Pi).
+        // Draw order bookkeeping, reused every frame (no per-frame allocations: this runs at 30–60 fps on weak machines too).
         enum ItemKind : byte { Table, Pillar }
         struct Item { public float Dist; public ItemKind Kind; public int Index; }
         readonly Item[] items = new Item[1 + 4];

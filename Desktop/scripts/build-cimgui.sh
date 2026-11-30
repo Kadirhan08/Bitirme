@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds libcimgui.so for linux-arm64 (Raspberry Pi 5) into Desktop/native/linux-arm64/.
+# Builds libcimgui.so for linux-arm64 into Desktop/native/linux-arm64/.
 # ImGui.NET's NuGet package ships x64 Linux binaries only.
 #
-#   On the Pi:      ./scripts/build-cimgui.sh            (needs: sudo apt install git g++)
+#   On ARM64:       ./scripts/build-cimgui.sh            (needs: sudo apt install git g++)
 #   On x86_64:      ./scripts/build-cimgui.sh            (cross; needs: sudo apt install git g++-aarch64-linux-gnu)
 #
 # The cimgui tag must match the ImGui.NET package (VrCommand.Desktop.csproj): ImGui.NET 1.91.6.1 is generated

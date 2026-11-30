@@ -12,7 +12,7 @@ using ZXing.Common;
 namespace VrCommand.Desktop.Qr
 {
     /// <summary>
-    /// Background QR reader (ZXing; the WeChat/OpenCV engine of the Unity app is not used on the desktop/Pi build).
+    /// Background QR reader (ZXing; the WeChat/OpenCV engine of the Unity app is not used on the desktop build).
     /// Scans the luma plane directly — no colour conversion — at most one scan in flight, so a slow CPU lowers
     /// the QR update rate but never the UI frame rate. Port of QrGazeSender.Scan (ZXing path) incl. the
     /// zoom-around-gaze pass for small codes on low-resolution cameras.

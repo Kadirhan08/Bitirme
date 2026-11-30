@@ -14,7 +14,7 @@ namespace VrCommand.Desktop
         public bool Smoke => SmokeSeconds > 0;
 
         public const string Usage =
-@"vrcommand-desktop: SDL3 + Dear ImGui desktop/Raspberry Pi version of the VR app's mouse fallback.
+@"vrcommand-desktop: SDL3 + Dear ImGui desktop version of the VR app.
 The window is the headset view. The mouse is the gaze point; left click = double blink (select the QR you
 look at). Without a camera you see the passthrough: a 3D room (W A S D to walk) whose devices carry QR codes.
 
