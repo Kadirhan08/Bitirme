@@ -79,7 +79,7 @@ then the file next to the binary, then `Assets/StreamingAssets/vr_command.json` 
 | Mouse | gaze (red marker; turns yellow on a QR) |
 | Left click, or `B` | double blink: run the gazed QR's action |
 | `V` / `H` | close the camera, back to the passthrough room (as in the VR app) |
-| `I` | black around the camera panel on/off (Unity's `immersive`). Off shows the room behind the panel, which is a desktop extra: Unity shows one feed at a time, so no passthrough appears behind a remote camera |
+| `I` | around the camera panel: black, or a sky and ground like Unity's default skybox (Unity's `immersive` on/off; `--no-immersive` starts with the skybox). As in Unity, the passthrough room never shows behind a camera |
 | `Tab` | telemetry overlay on/off |
 | `T` `L` `Space` arrows `PgUp`/`PgDn` `Z`/`X` | drone: takeoff, land, hover, move, up/down, yaw (toggle in the Drone panel) |
 | `F11` / `F12` / `Ctrl+Q` | fullscreen / screenshot / quit |

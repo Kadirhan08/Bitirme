@@ -105,6 +105,7 @@ namespace VrCommand.Desktop
             wakeEventType = SDL_RegisterEvents(1);
             Log.Info($"[SDL] video: {SDL_GetCurrentVideoDriver()}, renderer: {SDL_GetRendererName(renderer)}, vsync: {!opt.NoVsync}");
 
+            immersive = !opt.NoImmersive;
             ui = new ImGuiSdl(window, renderer, opt.FontPath, opt.FontSize, opt.UiScale);
             Log.Info("[UI] yazı tipi: " + ui.FontSource);
             video = new VideoView(renderer);
@@ -472,7 +473,8 @@ namespace VrCommand.Desktop
             if (!room && immersive) SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
             else SDL_SetRenderDrawColor(renderer, 14, 14, 18, 255);
             SDL_RenderClear(renderer);
-            if (room || !immersive) world.Draw(r3d);
+            if (room) world.Draw(r3d);
+            else if (!immersive) world.DrawSkybox(r3d);   // Unity: the scene's skybox around the panel, never the passthrough
             if (room && roomScanRequested) { ScanRoom(); roomScanRequested = false; }
             if (!room)
             {
@@ -519,7 +521,7 @@ namespace VrCommand.Desktop
                 ImGui.MenuItem("Günlük", "", ref logPanel.Open);
                 if (ImGui.BeginMenu("Görünüm"))
                 {
-                    ImGui.MenuItem("Sürükleyici (kamera paneli çevresi siyah)", "I", ref immersive);
+                    ImGui.MenuItem("Sürükleyici (kamera paneli çevresi siyah, kapalıyken gökyüzü)", "I", ref immersive);
                     if (ImGui.MenuItem("Görünümü sıfırla", "C")) world.Camera.Reset();
                     ImGui.MenuItem("Telemetri", "Tab", ref dronePanel.ShowTelemetry);
                     ImGui.MenuItem("Performans", "", ref showPerf);
@@ -595,7 +597,7 @@ namespace VrCommand.Desktop
                 if (cams.ShowingRoom)
                     Txt.Disabled("W A S D yürü · Q/E dön · R/F yukarı/aşağı bak · Shift koş · sağ tık sürükle = bak · C sıfırla");
                 else
-                    Txt.Disabled($"Kamera paneli kafaya sabit, gerçek açısıyla ({cams.Active.hfov:F0}°) · I siyah çevre {(immersive ? "açık" : "kapalı")} · V passthrough");
+                    Txt.Disabled($"Kamera paneli kafaya sabit, gerçek açısıyla ({cams.Active.hfov:F0}°) · I çevre: {(immersive ? "siyah" : "gökyüzü")} · V passthrough");
             }
             ImGui.End();
         }

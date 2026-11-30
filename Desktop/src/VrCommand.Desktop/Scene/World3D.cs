@@ -154,20 +154,37 @@ namespace VrCommand.Desktop.Scene
 
         public void Layout(Viewport vp) => Viewport = vp;
 
+        // Unity's default procedural skybox, roughly: what the headset shows around the camera panel when
+        // GazeOnCameraFeed.immersive is off (the scene camera clears to the skybox; MainScene has nothing else).
+        static readonly Vector4 UnitySkyTop = Rgb(0x5a, 0x78, 0xa5), UnitySkyHorizon = Rgb(0xbe, 0xc6, 0xd0);
+        static readonly Vector4 UnityGroundHorizon = Rgb(0x6e, 0x6a, 0x66), UnityGround = Rgb(0x4a, 0x47, 0x44);
+
+        /// <summary>Only the skybox, following the head: the background of the non-immersive camera panel.</summary>
+        public void DrawSkybox(Renderer3D r)
+        {
+            r.Begin(Camera, Viewport);
+            Horizon(r, UnitySkyTop, UnitySkyHorizon, UnityGroundHorizon, UnityGround);
+            r.End();
+        }
+
+        /// <summary>Sky gradient down to the horizon line (which moves with the pitch), ground gradient below it.</summary>
+        void Horizon(Renderer3D r, Vector4 skyTop, Vector4 skyHorizon, Vector4 groundHorizon, Vector4 ground)
+        {
+            var vp = Viewport;
+            var horizonPoint = Camera.Position + Camera.FlatForward * 1000f;
+            float horizonY = Camera.Project(horizonPoint, vp, out var hp) ? hp.Y : (Camera.Pitch > 0 ? vp.Y + vp.H : vp.Y);
+            horizonY = Math.Clamp(horizonY, vp.Y, vp.Y + vp.H);
+            if (horizonY > vp.Y) r.ScreenQuad(new Vector2(vp.X, vp.Y), new Vector2(vp.X + vp.W, horizonY), skyTop, skyHorizon);
+            if (horizonY < vp.Y + vp.H) r.ScreenQuad(new Vector2(vp.X, horizonY), new Vector2(vp.X + vp.W, vp.Y + vp.H), groundHorizon, ground);
+        }
+
         public void Draw(Renderer3D r)
         {
             foreach (var t in retired) SDL_DestroyTexture((SDL_Texture*)t);
             retired.Clear();
 
-            var vp = Viewport;
-            r.Begin(Camera, vp);
-
-            // Sky: gradient down to the horizon line, which moves with the pitch.
-            var horizonPoint = Camera.Position + Camera.FlatForward * 1000f;
-            float horizonY = Camera.Project(horizonPoint, vp, out var hp) ? hp.Y : (Camera.Pitch > 0 ? vp.Y + vp.H : vp.Y);
-            horizonY = Math.Clamp(horizonY, vp.Y, vp.Y + vp.H);
-            if (horizonY > vp.Y) r.ScreenQuad(new Vector2(vp.X, vp.Y), new Vector2(vp.X + vp.W, horizonY), SkyTop, SkyHorizon);
-            if (horizonY < vp.Y + vp.H) r.ScreenQuad(new Vector2(vp.X, horizonY), new Vector2(vp.X + vp.W, vp.Y + vp.H), SkyHorizon, SkyHorizon);
+            r.Begin(Camera, Viewport);
+            Horizon(r, SkyTop, SkyHorizon, SkyHorizon, SkyHorizon);
 
             DrawFloor(r);
 

@@ -6,7 +6,7 @@ namespace VrCommand.Desktop
     public sealed class Options
     {
         public string ConfigPath, VideoDriver, RenderDriver, Camera, FontPath, Screenshot, Connection;
-        public bool Fullscreen, NoVsync, NoIdle, Help;
+        public bool Fullscreen, NoVsync, NoIdle, Help, NoImmersive;
         public double ExitAfter;
         public int Width = 1280, Height = 720, VideoMaxWidth, MaxFps;
         public float FontSize = 17f, UiScale = 1f;
@@ -21,6 +21,7 @@ look at). Without a camera you see the passthrough: a 3D room (W A S D to walk) 
   --config PATH        vr_command.json (default: ./, next to the binary, or Assets/StreamingAssets/ in the repo)
   --camera ID          start with this camera: a config id, or built-in demo_qr (the passthrough room,
                        default), qr_sheet (still QR image through ffmpeg), test_pattern
+  --no-immersive       skybox instead of black around a camera panel (Unity immersive off; I toggles)
   --connection ADDR    override vehicle.connection (e.g. udp:0.0.0.0:14550)
   --fullscreen         start fullscreen (F11 toggles)
   --size WxH           window size (default 1280x720)
@@ -59,6 +60,7 @@ look at). Without a camera you see the passthrough: a 3D room (W A S D to walk) 
                         case "--camera": o.Camera = Next(); break;
                         case "--connection": o.Connection = Next(); break;
                         case "--fullscreen": o.Fullscreen = true; break;
+                        case "--no-immersive": o.NoImmersive = true; break;
                         case "--size":
                         {
                             var p = Next().ToLowerInvariant().Split('x');

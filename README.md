@@ -117,7 +117,7 @@ değerini değiştirin** ve ESP32'lerdeki `IOT_KEY` ile aynı yapın; depodaki d
 | Sol tık / `B` | Çift kırpma: bakılan QR'ın eylemini çalıştır |
 | `V` / `H` | Kamerayı kapat, passthrough'a (sanal oda) dön |
 | `W` `A` `S` `D`, `Q`/`E`, `R`/`F`, sağ tık sürükle | Odada yürü, dön, yukarı/aşağı bak, etrafa bak (`Shift` koş, `C` başa dön) |
-| `I` | Kamera panelinin çevresi siyah / arkada oda görünsün (oda masaüstüne özgü; Unity'de arkada passthrough yok) |
+| `I` | Kamera panelinin çevresi: siyah ya da Unity'nin varsayılan gökyüzü (Unity `immersive`) |
 | `Tab` | Telemetri |
 | `T` `L` `Boşluk` oklar `PgUp`/`PgDn` `Z`/`X` | Drone komutları (Drone panelinden kapatılabilir) |
 | `F11` / `F12` / `Ctrl+Q` | Tam ekran / ekran görüntüsü / çıkış |
@@ -305,7 +305,7 @@ same value as `IOT_KEY` on the ESP32s; the value in the repo is only a placehold
 | Left click / `B` | Double blink: run the gazed QR's action |
 | `V` / `H` | Close the camera, back to the passthrough (virtual room) |
 | `W` `A` `S` `D`, `Q`/`E`, `R`/`F`, right-drag | Walk, turn, look up/down, look around in the room (`Shift` runs, `C` resets) |
-| `I` | Black around the camera panel / show the room behind it (desktop only; Unity shows no passthrough behind it) |
+| `I` | Around the camera panel: black, or Unity's default skybox (Unity `immersive`) |
 | `Tab` | Telemetry |
 | `T` `L` `Space` arrows `PgUp`/`PgDn` `Z`/`X` | Drone commands (can be turned off in the Drone panel) |
 | `F11` / `F12` / `Ctrl+Q` | Fullscreen / screenshot / quit |
