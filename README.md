@@ -119,6 +119,10 @@ değerini değiştirin** ve ESP32'lerdeki `IOT_KEY` ile aynı yapın; depodaki d
 | `T` `L` `Boşluk` oklar `PgUp`/`PgDn` `Z`/`X` | Drone komutları (Drone panelinden kapatılabilir) |
 | `F11` / `F12` / `Ctrl+Q` | Tam ekran / ekran görüntüsü / çıkış |
 
+Uygulama **3B bir odada** açılır: kamera görüntüsü büyük bir ekranda, her `vr_command.json` nesnesi bir masada
+küp olarak durur (`F2` düz görünüme geçer). `W A S D` yürü, `Q`/`E` dön, `R`/`F` yukarı/aşağı bak, `Shift` koş,
+sağ tık sürükle etrafa bak, `C` başa dön; bir küpe sol tık o nesnenin eylemini çalıştırır.
+
 Tüm seçenekler için `--help`.
 
 ### Linux'ta çalıştırma
@@ -143,8 +147,9 @@ dotnet run --project src/VrCommand.Desktop -- --camera demo_qr
    ./scripts/publish.sh          # → out/linux-arm64/ (.NET gerekmez, ~90 MB)
    ```
    ImGui'nin ARM64 kütüphanesini de derler. PC'de `g++-aarch64-linux-gnu`, Pi'de `g++` gerekir.
-2. `out/linux-arm64/` klasörünü Pi'ye kopyalayın. Pi'de `sudo apt install ffmpeg fonts-dejavu-core`
-   (genelde zaten kuruludur).
+2. `out/linux-arm64/` klasörünü Pi'ye kopyalayın. Pi'de `sudo apt install ffmpeg fonts-dejavu-core libegl1 libgles2`.
+   Masaüstü olmayan Raspberry Pi OS'ta `libegl1` ve `libgles2` (GPU ile çizim) genelde eksiktir; yoksa uygulama
+   yazılımla çizer, çalışır ama daha yavaştır.
 3. Çalıştırın:
    ```bash
    ./vrcommand-desktop                    # masaüstünde pencere (Wayland/X11)
@@ -156,8 +161,8 @@ dotnet run --project src/VrCommand.Desktop -- --camera demo_qr
 **Performans:** Pi 5'te donanımsal H.264 çözücü yok; video CPU'da çözülür. Kameradan 1080p yerine **720p**
 göndermek en etkili iyileştirmedir. Ayrıntılar: [Desktop/README.md](Desktop/README.md).
 
-> Pi için derleme, ARM64 emülasyonunda uçtan uca test edildi; **gerçek bir Raspberry Pi'de henüz
-> denenmedi**.
+> Uygulama gerçek bir **Raspberry Pi 5**'te 3B görünümde ve canlı kamerayla çalıştırıldı (yazılım çizici:
+> ~46 kare/s, QR taraması ~17 ms). GPU ile çizim ve `kmsdrm` modu henüz Pi'de denenmedi.
 
 #### Unity arayüzü
 
@@ -173,7 +178,9 @@ kullanın.
   kendisi kullanır: `vehicle.connection`'ı simülatörün açtığı başka bir porta ayarlayın.
 - **Sahte IoT cihazı:** `python3 Desktop/tools/fake_iot_device.py`. Hub'a imzalı bir "lamba" tanıtır; iki
   arayüzde de onaylayıp kontrol edebilirsiniz.
-- **Testler:** `cd Desktop && dotnet test` (24 test). Ekransız uçtan uca kontrol:
+- **Raspberry Pi USB kamera:** `Desktop/tools/pi-camera-stream.sh` webcam'i TCP 5000'den yayınlar; ayarlarda
+  `kpi5_kamera` olarak kayıtlı. Ayrıntılar: [Desktop/README.md](Desktop/README.md#raspberry-pi-usb-camera).
+- **Testler:** `cd Desktop && dotnet test` (34 test). Ekransız uçtan uca kontrol:
   `dotnet run --project src/VrCommand.Desktop -- --smoke 30`
 
 ---
@@ -294,6 +301,10 @@ same value as `IOT_KEY` on the ESP32s; the value in the repo is only a placehold
 | `T` `L` `Space` arrows `PgUp`/`PgDn` `Z`/`X` | Drone commands (can be turned off in the Drone panel) |
 | `F11` / `F12` / `Ctrl+Q` | Fullscreen / screenshot / quit |
 
+The app opens in a **3D room**: the camera picture is a big screen and every `vr_command.json` object is a cube
+on a table (`F2` switches to the flat view). `W A S D` walk, `Q`/`E` turn, `R`/`F` look up/down, `Shift` runs,
+right-drag looks around, `C` resets the view; a left click on a cube runs that object's action.
+
 Run `--help` for all options.
 
 ### Running on Linux
@@ -318,8 +329,9 @@ dotnet run --project src/VrCommand.Desktop -- --camera demo_qr
    ./scripts/publish.sh          # → out/linux-arm64/ (no .NET needed, ~90 MB)
    ```
    This also builds ImGui's ARM64 library. It needs `g++-aarch64-linux-gnu` on a PC, or `g++` on the Pi.
-2. Copy `out/linux-arm64/` to the Pi. On the Pi, `sudo apt install ffmpeg fonts-dejavu-core` (usually
-   already installed).
+2. Copy `out/linux-arm64/` to the Pi. On the Pi, `sudo apt install ffmpeg fonts-dejavu-core libegl1 libgles2`.
+   Raspberry Pi OS without a desktop usually lacks `libegl1` and `libgles2` (GPU drawing); without them the app
+   draws in software, which works but is slower.
 3. Run it:
    ```bash
    ./vrcommand-desktop                    # in a desktop window (Wayland/X11)
@@ -331,7 +343,8 @@ dotnet run --project src/VrCommand.Desktop -- --camera demo_qr
 **Performance:** the Pi 5 has no hardware H.264 decoder, so video is decoded on the CPU. Sending **720p**
 instead of 1080p from the camera is the most effective improvement. Details: [Desktop/README.md](Desktop/README.md).
 
-> The Pi build has been tested end to end under ARM64 emulation, but **not on a physical Raspberry Pi yet**.
+> The app has run on a real **Raspberry Pi 5** in the 3D view with the live camera (software renderer: about
+> 46 frames/s, QR scans about 17 ms). GPU drawing and `kmsdrm` mode have not been tried on the Pi yet.
 
 #### Unity interface
 
@@ -346,5 +359,7 @@ this is untested and the project's native plugins are Windows builds. Use the SD
   takes port 5760: set `vehicle.connection` to another port that the simulator opens.
 - **Fake IoT device:** `python3 Desktop/tools/fake_iot_device.py` announces a signed "lamp" to the hub, which
   you can approve and control from either interface.
-- **Tests:** `cd Desktop && dotnet test` (24 tests). Headless end-to-end check:
+- **Raspberry Pi USB camera:** `Desktop/tools/pi-camera-stream.sh` streams the webcam on TCP 5000; it is in the
+  config as `kpi5_kamera`. Details: [Desktop/README.md](Desktop/README.md#raspberry-pi-usb-camera).
+- **Tests:** `cd Desktop && dotnet test` (34 tests). Headless end-to-end check:
   `dotnet run --project src/VrCommand.Desktop -- --smoke 30`

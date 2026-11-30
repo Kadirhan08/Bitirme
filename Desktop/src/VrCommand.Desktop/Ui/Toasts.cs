@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using ImGuiNET;
@@ -26,6 +27,17 @@ namespace VrCommand.Desktop.Ui
         const int MaxVisible = 4;
 
         public static bool Active => items.Count > 0;
+
+        /// <summary>When the next toast disappears (a redraw is needed then), or +∞.</summary>
+        public static double NextExpiry
+        {
+            get
+            {
+                double t = double.PositiveInfinity;
+                foreach (var it in items) t = Math.Min(t, it.Until);
+                return t;
+            }
+        }
 
         public static void Show(string text, Vector4 color, double seconds = 3)
         {

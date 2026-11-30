@@ -9,7 +9,7 @@ namespace VrCommand.Desktop.Video
     /// Shows the newest video frame letterboxed in the window. Frames are uploaded as an SDL IYUV texture,
     /// so the YUV→RGB conversion happens on the GPU. Also maps window pixels ↔ image pixels (for gaze/QR).
     /// </summary>
-    public sealed unsafe class VideoView : IDisposable
+    public sealed unsafe class VideoView : IDisposable, IPictureView
     {
         readonly SDL_Renderer* renderer;
         SDL_Texture* texture;
@@ -17,6 +17,7 @@ namespace VrCommand.Desktop.Video
         VideoFrame front;
 
         public VideoFrame Frame => front;
+        public SDL_Texture* Texture => texture;
         public bool HasFrame => front != null;
         public long UploadedSequence { get; private set; }
         /// <summary>Destination rectangle of the image in render pixels (valid after Layout).</summary>
@@ -78,8 +79,11 @@ namespace VrCommand.Desktop.Video
             return true;
         }
 
-        public Vector2 ImageToWindow(Vector2 img) =>
-            front == null ? img : DestMin + img / new Vector2(front.Width, front.Height) * DestSize;
+        public bool ImageToWindow(Vector2 img, out Vector2 win)
+        {
+            win = front == null ? img : DestMin + img / new Vector2(front.Width, front.Height) * DestSize;
+            return front != null;
+        }
 
         public float ImageScale => front == null ? 1f : DestSize.X / front.Width;
 
