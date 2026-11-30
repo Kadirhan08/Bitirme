@@ -1,0 +1,13 @@
+# The repo-root .gitignore (Unity template) ignores *.csproj and *.sln because
+# Unity regenerates its own. This project's files are hand-written, so keep them.
+!*.csproj
+!*.sln
+
+bin/
+obj/
+out/
+TestResults/
+*.user
+
+# Native libraries produced by scripts/build-cimgui.sh (rebuildable; not committed)
+native/
