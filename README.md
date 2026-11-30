@@ -1,4 +1,4 @@
-# Bitirme: Bakış ve Göz Kırpma ile Kontrol / Gaze and Blink Control
+# Bakış ve Göz Kırpma ile Kontrol / Gaze and Blink Control
 
 **[Türkçe](#türkçe)** · **[English](#english)**
 
@@ -8,8 +8,8 @@
 
 ### Genel bakış
 
-Bu bitirme projesi, **HTC Vive Pro Eye** gözlüğünün göz izleyicisiyle bir şeye **bakıp çift kırparak** onu
-kontrol etmeyi sağlar:
+Bu proje, **HTC Vive Pro Eye** gözlüğünün göz izleyicisiyle bir şeye **bakıp çift kırparak** onu kontrol
+etmeyi sağlar:
 
 - **Kamera görüntüsü:** gözlüğün ön kamerası (passthrough) ya da ağdaki bir kamera (ör. Raspberry Pi
   kamerası, RTSP) gözlükte gösterilir.
@@ -33,9 +33,10 @@ drone/IoT kodunu kullanır:
 | Çift kırpma | Gözler | Görüntüye sol tık |
 | Klasör | `Assets/` (Unity 2022.3.32f1) | `Desktop/` ([ayrıntılı belge](Desktop/README.md)) |
 
-> **Unity'de gözlük yoksa:** göz verisi hiç gelmemişse hemen, kesilirse iki saniye sonra fare HUD düğmelerine (Kameralar, Drone, IoT)
-> bakmanın yerine geçer ve sol tık çift kırpma sayılır. **QR seçimi ise gerçek göz izleyici ister.** Gözlüksüz
-> tam deneme için SDL uygulamasını kullanın; orada fare QR kodlarını da seçer.
+> **Unity'de gözlük yoksa:** fare, HUD düğmelerine (Kameralar, Drone, IoT) bakmanın yerine geçer ve sol tık
+> çift kırpma sayılır. Göz verisi hiç gelmemişse bu hemen, gelip kesilirse iki saniye sonra olur. **QR seçimi
+> ise gerçek göz izleyici ister.** Gözlüksüz tam deneme için SDL uygulamasını kullanın; orada fare QR kodlarını
+> da seçer.
 
 **Depo yapısı**
 
@@ -125,8 +126,8 @@ değerini değiştirin** ve ESP32'lerdeki `IOT_KEY` ile aynı yapın; depodaki d
 
 Pencere, Unity uygulamasındaki gibi gözlüğün görüşüdür. Kamera açık değilken **passthrough** görünür. Masaüstünde
 gözlük kamerası olmadığı için bu, 3B bir odadır (`demo_qr`): masada her `vr_command.json` nesnesi, QR kodu
-bildiren her onaylı IoT cihazı ve bir kayıtsız örnek için QR kodlu bir cihaz durur. Uygulama, Unity'nin gözlük kamerasını
-taradığı gibi bu görüntüyü tarar: yürüyün, QR'a bakın, tıklayın. Bir kamera açıldığında (menüden ya da
+bildiren her onaylı IoT cihazı ve bir kayıtsız örnek için QR kodlu bir cihaz durur. Uygulama, Unity'nin gözlük
+kamerasını taradığı gibi bu görüntüyü tarar: yürüyün, QR'a bakın, tıklayın. Bir kamera açıldığında (menüden ya da
 `camera` türündeki bir nesnenin QR'ına bakıp tıklayarak) görüntüsü Unity'deki gibi **kafaya sabit** bir
 panelde, kameranın gerçek görüş açısı (`hfov`) kadar geniş ve çevresi siyah gösterilir.
 
@@ -196,8 +197,8 @@ kullanın.
 
 ### Overview
 
-This graduation project lets you **control things by looking at them and blinking twice**, using the eye
-tracker of an **HTC Vive Pro Eye** headset:
+This project lets you **control things by looking at them and blinking twice**, using the eye tracker of an
+**HTC Vive Pro Eye** headset:
 
 - **Camera view:** the headset's front camera (passthrough) or a network camera (e.g. a Raspberry Pi camera,
   RTSP) is shown in the headset.
@@ -221,10 +222,10 @@ The project has **two interfaces**. Both use the same config file
 | Double blink | Eyes | Left click on the picture |
 | Folder | `Assets/` (Unity 2022.3.32f1) | `Desktop/` ([detailed docs](Desktop/README.md)) |
 
-> **Unity without a headset:** at once if no eye data ever arrived, or two seconds after it stops, the mouse stands in for gaze on the HUD
-> buttons (Cameras, Drone, IoT) and a left click counts as a double blink. **Selecting a QR code still needs
-> the real eye tracker.** For full testing without a headset, use the SDL app, where the mouse selects QR
-> codes too.
+> **Unity without a headset:** the mouse stands in for gaze on the HUD buttons (Cameras, Drone, IoT) and a
+> left click counts as a double blink. This happens at once if no eye data ever arrived, or two seconds after
+> it stops. **Selecting a QR code still needs the real eye tracker.** For full testing without a headset, use
+> the SDL app, where the mouse selects QR codes too.
 
 **Repository layout**
 
@@ -314,8 +315,9 @@ same value as `IOT_KEY` on the ESP32s; the value in the repo is only a placehold
 
 The window is the headset view, as in the Unity app. With no camera open you see the **passthrough**. The
 desktop has no headset camera, so this is a 3D room (`demo_qr`): on its table stands one QR-coded device for
-every `vr_command.json` object, every approved IoT device that announces a QR code, and one unregistered sample. The app scans this
-picture the way the Unity app scans the headset camera: walk up, look at a QR, click. When a camera is opened
+every `vr_command.json` object, every approved IoT device that announces a QR code, and one unregistered
+sample. The app scans this picture the way the Unity app scans the headset camera: walk up, look at a QR,
+click. When a camera is opened
 (from the menu, or by looking at the QR of a `camera` object and clicking), its picture is shown as in Unity: a
 **head-locked** panel as wide as the camera's real field of view (`hfov`), with black around it.
 
