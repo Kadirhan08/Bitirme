@@ -25,17 +25,17 @@ etmeyi sağlar:
 Projenin **iki arayüzü** var. İkisi de aynı ayar dosyasını (`Assets/StreamingAssets/vr_command.json`) ve aynı
 drone/IoT kodunu kullanır:
 
-| | **Unity arayüzü (VR)** | **SDL masaüstü uygulaması** |
+| | **Unity arayüzü (VR)** | **SDLI (SDL uygulaması)** |
 |---|---|---|
 | Ne için | Gözlükle, göz izlemeli asıl deneyim | Gözlüksüz geliştirme/deneme; Unity çalıştıramayan makineler |
 | Platform | Windows | Windows, Linux |
 | Bakış | Göz izleyici (SRanipal) | Fare imleci |
 | Çift kırpma | Gözler | Görüntüye sol tık |
-| Klasör | `Assets/` (Unity 2022.3.32f1) | `Desktop/` ([ayrıntılı belge](Desktop/README.md)) |
+| Klasör | `Assets/` (Unity 2022.3.32f1) | `SDLI/` ([ayrıntılı belge](SDLI/README.md)) |
 
 > **Unity'de gözlük yoksa:** fare, HUD düğmelerine (Kameralar, Drone, IoT) bakmanın yerine geçer ve sol tık
 > çift kırpma sayılır. Göz verisi hiç gelmemişse bu hemen, gelip kesilirse iki saniye sonra olur. **QR seçimi
-> ise gerçek göz izleyici ister.** Gözlüksüz tam deneme için SDL uygulamasını kullanın; orada fare QR kodlarını
+> ise gerçek göz izleyici ister.** Gözlüksüz tam deneme için SDLI uygulamasını kullanın; orada fare QR kodlarını
 > da seçer.
 
 **Depo yapısı**
@@ -46,7 +46,7 @@ Assets/Ocular Detect Test/        göz testi sahneleri
 Assets/Scripts/                   Unity betikleri (Vehicle/Core ve Iot/Core iki uygulamada ortak)
 Assets/StreamingAssets/           vr_command.json (ayarlar), QR modeli
 Assets/ViveSR/                    HTC SRanipal göz izleme SDK'sı
-Desktop/                          SDL3 + Dear ImGui masaüstü uygulaması (Unity bu klasörü derlemez)
+SDLI/                             SDLI: SDL3 + Dear ImGui uygulaması (Unity bu klasörü derlemez)
 ```
 
 **Ayarlar (`vr_command.json`):** `cameras` (ffmpeg adresleri), `vehicle.connection` (ör. SITL için
@@ -92,24 +92,24 @@ değerini değiştirin** ve ESP32'lerdeki `IOT_KEY` ile aynı yapın; depodaki d
 - **Göz testleri:** `Assets/Ocular Detect Test/` altındaki `Saccades_Task`, `SmoothPursuits_Task` ve
   `Vergence_Task` sahneleri.
 
-#### SDL masaüstü uygulaması
+#### SDLI
 
 1. [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) kurun: `winget install Microsoft.DotNet.SDK.8`
 2. Çalıştırın (PowerShell, depo klasöründe):
    ```powershell
-   cd Desktop
-   dotnet run --project src\VrCommand.Desktop
+   cd SDLI
+   dotnet run --project src\VrCommand.SDLI
    ```
    Kamera vermezseniz uygulama yerleşik `demo_qr` ile açılır: gözlüğü takmışsınız gibi sanal bir oda. Masadaki
    her cihazın önünde bir QR kodu var. Kendi kameranız için `--camera rpi_kamera` gibi `vr_command.json`'daki
    kimliği verin.
 3. .NET kurulu olmayan bir bilgisayar için tek klasörlük paket:
    ```powershell
-   dotnet publish src\VrCommand.Desktop -c Release -r win-x64 --self-contained -o out\win-x64
-   out\win-x64\vrcommand-desktop.exe
+   dotnet publish src\VrCommand.SDLI -c Release -r win-x64 --self-contained -o out\win-x64
+   out\win-x64\sdli.exe
    ```
 
-> Windows paketi derleniyor (`vrcommand-desktop.exe`, `SDL3.dll`, `cimgui.dll`) ama **henüz Windows'ta
+> Windows paketi derleniyor (`sdli.exe`, `SDL3.dll`, `cimgui.dll`) ama **henüz Windows'ta
 > denenmedi**. Uygulama Linux'ta test edildi.
 
 | Girdi | İşlev |
@@ -124,7 +124,7 @@ değerini değiştirin** ve ESP32'lerdeki `IOT_KEY` ile aynı yapın; depodaki d
 | `T` `L` `Boşluk` oklar `PgUp`/`PgDn` `Z`/`X` | Drone komutları (Drone panelinden kapatılabilir) |
 | `F11` / `F12` / `Ctrl+Q` | Tam ekran / ekran görüntüsü / çıkış |
 
-Pencere, Unity uygulamasındaki gibi gözlüğün görüşüdür. Kamera açık değilken **passthrough** görünür. Masaüstünde
+Pencere, Unity uygulamasındaki gibi gözlüğün görüşüdür. Kamera açık değilken **passthrough** görünür. SDLI'da
 gözlük kamerası olmadığı için bu, 3B bir odadır (`demo_qr`): masada her `vr_command.json` nesnesi, QR kodu
 bildiren her onaylı IoT cihazı ve bir kayıtsız örnek için QR kodlu bir cihaz durur. Uygulama, Unity'nin gözlük
 kamerasını taradığı gibi bu görüntüyü tarar: yürüyün, QR'a bakın, tıklayın. Bir kamera açıldığında (menüden ya da
@@ -135,7 +135,7 @@ Tüm seçenekler için `--help`.
 
 ### Linux'ta çalıştırma
 
-#### SDL masaüstü uygulaması (önerilen)
+#### SDLI (önerilen)
 
 **Geliştirme bilgisayarı (x86_64)** (Ubuntu; diğer dağıtımlar için
 [.NET kurulum rehberi](https://learn.microsoft.com/dotnet/core/install/linux)):
@@ -143,18 +143,18 @@ Tüm seçenekler için `--help`.
 ```bash
 sudo apt install dotnet-sdk-8.0 ffmpeg git-lfs
 git lfs install && git clone https://github.com/Kadirhan08/Bitirme.git
-cd Bitirme/Desktop
-dotnet run --project src/VrCommand.Desktop
+cd Bitirme/SDLI
+dotnet run --project src/VrCommand.SDLI
 ```
 
 Video CPU'da çözülür; zayıf bir bilgisayarda kameradan 1080p yerine **720p** göndermek en etkili iyileştirmedir.
-Ayrıntılar: [Desktop/README.md](Desktop/README.md).
+Ayrıntılar: [SDLI/README.md](SDLI/README.md).
 
 #### Unity arayüzü
 
 Linux'ta VR deneyimi **desteklenmiyor**: HTC'nin göz izleme SDK'sı (SRanipal) yalnız Windows'ta çalışıyor,
 Unity'nin OpenXR eklentisi de Linux için derleme yapmıyor. Unity Editor'ün Linux sürümü projeyi düzenlemek
-için açabilir, ama bu denenmedi ve projedeki yerel eklentiler Windows içindir. Linux'ta SDL uygulamasını
+için açabilir, ama bu denenmedi ve projedeki yerel eklentiler Windows içindir. Linux'ta SDLI uygulamasını
 kullanın.
 
 ### Deneme araçları
@@ -162,12 +162,12 @@ kullanın.
 - **Drone simülasyonu:** ArduPilot SITL. Linux'ta (ya da Windows'ta WSL içinde) `sim_vehicle.py -v ArduCopter`;
   varsayılan bağlantı `tcp:127.0.0.1:5760`. Mission Planner'ın simülatörünü kullanırsanız 5760'ı Mission Planner
   kendisi kullanır: `vehicle.connection`'ı simülatörün açtığı başka bir porta ayarlayın.
-- **Sahte IoT cihazı:** `python3 Desktop/tools/fake_iot_device.py`. Hub'a imzalı bir "lamba" tanıtır; iki
+- **Sahte IoT cihazı:** `python3 SDLI/tools/fake_iot_device.py`. Hub'a imzalı bir "lamba" tanıtır; iki
   arayüzde de onaylayıp kontrol edebilirsiniz.
-- **Raspberry Pi USB kamera:** `Desktop/tools/pi-camera-stream.sh` webcam'i TCP 5000'den yayınlar; ayarlarda
-  `kpi5_kamera` olarak kayıtlı. Ayrıntılar: [Desktop/README.md](Desktop/README.md#raspberry-pi-usb-camera).
-- **Testler:** `cd Desktop && dotnet test` (47 test). Ekransız uçtan uca kontrol:
-  `dotnet run --project src/VrCommand.Desktop -- --smoke 30`
+- **Raspberry Pi USB kamera:** `SDLI/tools/pi-camera-stream.sh` webcam'i TCP 5000'den yayınlar; ayarlarda
+  `kpi5_kamera` olarak kayıtlı. Ayrıntılar: [SDLI/README.md](SDLI/README.md#raspberry-pi-usb-camera).
+- **Testler:** `cd SDLI && dotnet test` (47 test). Ekransız uçtan uca kontrol:
+  `dotnet run --project src/VrCommand.SDLI -- --smoke 30`
 
 ---
 
@@ -192,28 +192,28 @@ This project lets you **control things by looking at them and blinking twice**, 
 The project has **two interfaces**. Both use the same config file
 (`Assets/StreamingAssets/vr_command.json`) and the same drone/IoT code:
 
-| | **Unity interface (VR)** | **SDL desktop app** |
+| | **Unity interface (VR)** | **SDLI (SDL app)** |
 |---|---|---|
 | Purpose | The full headset experience with eye tracking | Development and testing without a headset; machines that cannot run Unity |
 | Platform | Windows | Windows, Linux |
 | Gaze | Eye tracker (SRanipal) | Mouse cursor |
 | Double blink | Eyes | Left click on the picture |
-| Folder | `Assets/` (Unity 2022.3.32f1) | `Desktop/` ([detailed docs](Desktop/README.md)) |
+| Folder | `Assets/` (Unity 2022.3.32f1) | `SDLI/` ([detailed docs](SDLI/README.md)) |
 
 > **Unity without a headset:** the mouse stands in for gaze on the HUD buttons (Cameras, Drone, IoT) and a
 > left click counts as a double blink. This happens at once if no eye data ever arrived, or two seconds after
 > it stops. **Selecting a QR code still needs the real eye tracker.** For full testing without a headset, use
-> the SDL app, where the mouse selects QR codes too.
+> SDLI, where the mouse selects QR codes too.
 
 **Repository layout**
 
 ```
 Assets/Scenes/MainScene.unity     Unity main scene
 Assets/Ocular Detect Test/        eye test scenes
-Assets/Scripts/                   Unity scripts (Vehicle/Core and Iot/Core are shared with the desktop app)
+Assets/Scripts/                   Unity scripts (Vehicle/Core and Iot/Core are shared with SDLI)
 Assets/StreamingAssets/           vr_command.json (settings), QR model
 Assets/ViveSR/                    HTC SRanipal eye tracking SDK
-Desktop/                          SDL3 + Dear ImGui desktop app (Unity does not compile this folder)
+SDLI/                             SDLI: the SDL3 + Dear ImGui app (Unity does not compile this folder)
 ```
 
 **Settings (`vr_command.json`):** `cameras` (ffmpeg URLs), `vehicle.connection` (e.g. `tcp:127.0.0.1:5760`
@@ -259,24 +259,24 @@ same value as `IOT_KEY` on the ESP32s; the value in the repo is only a placehold
 - **Eye tests:** the `Saccades_Task`, `SmoothPursuits_Task` and `Vergence_Task` scenes under
   `Assets/Ocular Detect Test/`.
 
-#### SDL desktop app
+#### SDLI
 
 1. Install the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0): `winget install Microsoft.DotNet.SDK.8`
 2. Run it (PowerShell, in the repository folder):
    ```powershell
-   cd Desktop
-   dotnet run --project src\VrCommand.Desktop
+   cd SDLI
+   dotnet run --project src\VrCommand.SDLI
    ```
    Without a camera the app opens the built-in `demo_qr`: a virtual room, as if you had the headset on, where
    every device on the table carries a QR code. For your own camera, pass its id from `vr_command.json`, e.g.
    `--camera rpi_kamera`.
 3. A single-folder package for a PC without .NET:
    ```powershell
-   dotnet publish src\VrCommand.Desktop -c Release -r win-x64 --self-contained -o out\win-x64
-   out\win-x64\vrcommand-desktop.exe
+   dotnet publish src\VrCommand.SDLI -c Release -r win-x64 --self-contained -o out\win-x64
+   out\win-x64\sdli.exe
    ```
 
-> The Windows package builds (`vrcommand-desktop.exe`, `SDL3.dll`, `cimgui.dll`) but has **not been tried on
+> The Windows package builds (`sdli.exe`, `SDL3.dll`, `cimgui.dll`) but has **not been tried on
 > Windows yet**. The app has been tested on Linux.
 
 | Input | Action |
@@ -291,8 +291,8 @@ same value as `IOT_KEY` on the ESP32s; the value in the repo is only a placehold
 | `T` `L` `Space` arrows `PgUp`/`PgDn` `Z`/`X` | Drone commands (can be turned off in the Drone panel) |
 | `F11` / `F12` / `Ctrl+Q` | Fullscreen / screenshot / quit |
 
-The window is the headset view, as in the Unity app. With no camera open you see the **passthrough**. The
-desktop has no headset camera, so this is a 3D room (`demo_qr`): on its table stands one QR-coded device for
+The window is the headset view, as in the Unity app. With no camera open you see the **passthrough**. SDLI
+has no headset camera, so this is a 3D room (`demo_qr`): on its table stands one QR-coded device for
 every `vr_command.json` object, every approved IoT device that announces a QR code, and one unregistered
 sample. The app scans this picture the way the Unity app scans the headset camera: walk up, look at a QR,
 click. When a camera is opened
@@ -303,7 +303,7 @@ Run `--help` for all options.
 
 ### Running on Linux
 
-#### SDL desktop app (recommended)
+#### SDLI (recommended)
 
 **Development machine (x86_64)** (Ubuntu; for other distributions see the
 [.NET install guide](https://learn.microsoft.com/dotnet/core/install/linux)):
@@ -311,27 +311,27 @@ Run `--help` for all options.
 ```bash
 sudo apt install dotnet-sdk-8.0 ffmpeg git-lfs
 git lfs install && git clone https://github.com/Kadirhan08/Bitirme.git
-cd Bitirme/Desktop
-dotnet run --project src/VrCommand.Desktop
+cd Bitirme/SDLI
+dotnet run --project src/VrCommand.SDLI
 ```
 
 Video is decoded on the CPU; on a weak computer, sending **720p** instead of 1080p from the camera is the most
-effective improvement. Details: [Desktop/README.md](Desktop/README.md).
+effective improvement. Details: [SDLI/README.md](SDLI/README.md).
 
 #### Unity interface
 
 The VR experience is **not supported on Linux**: HTC's eye tracking SDK (SRanipal) runs only on Windows, and
 Unity's OpenXR plugin does not build for Linux. The Linux Unity Editor may open the project for editing, but
-this is untested and the project's native plugins are Windows builds. Use the SDL app on Linux.
+this is untested and the project's native plugins are Windows builds. Use SDLI on Linux.
 
 ### Testing tools
 
 - **Drone simulation:** ArduPilot SITL. On Linux (or in WSL on Windows) `sim_vehicle.py -v ArduCopter`; the
   default connection is `tcp:127.0.0.1:5760`. If you use Mission Planner's simulator, Mission Planner itself
   takes port 5760: set `vehicle.connection` to another port that the simulator opens.
-- **Fake IoT device:** `python3 Desktop/tools/fake_iot_device.py` announces a signed "lamp" to the hub, which
+- **Fake IoT device:** `python3 SDLI/tools/fake_iot_device.py` announces a signed "lamp" to the hub, which
   you can approve and control from either interface.
-- **Raspberry Pi USB camera:** `Desktop/tools/pi-camera-stream.sh` streams the webcam on TCP 5000; it is in the
-  config as `kpi5_kamera`. Details: [Desktop/README.md](Desktop/README.md#raspberry-pi-usb-camera).
-- **Tests:** `cd Desktop && dotnet test` (47 tests). Headless end-to-end check:
-  `dotnet run --project src/VrCommand.Desktop -- --smoke 30`
+- **Raspberry Pi USB camera:** `SDLI/tools/pi-camera-stream.sh` streams the webcam on TCP 5000; it is in the
+  config as `kpi5_kamera`. Details: [SDLI/README.md](SDLI/README.md#raspberry-pi-usb-camera).
+- **Tests:** `cd SDLI && dotnet test` (47 tests). Headless end-to-end check:
+  `dotnet run --project src/VrCommand.SDLI -- --smoke 30`

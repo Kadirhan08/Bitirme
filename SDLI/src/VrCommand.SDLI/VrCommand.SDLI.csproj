@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>VrCommand.SDLI</RootNamespace>
+    <AssemblyName>sdli</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Weak-machine friendly runtime settings: workstation GC, no server GC threads. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <TieredPGO>true</TieredPGO>
+    <!-- Precompile on publish so a slow CPU does not spend startup time in the JIT. -->
+    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
+  </PropertyGroup>
+
+  <!--
+    Code shared with the Unity app. These files are compiled straight from Assets/
+    (never copied), so protocol / safety-rule fixes apply to both apps.
+  -->
+  <PropertyGroup>
+    <UnityScripts>$(MSBuildThisFileDirectory)../../../Assets/Scripts/</UnityScripts>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(UnityScripts)Vehicle/Core/*.cs" Link="Shared/Vehicle/%(Filename)%(Extension)" />
+    <Compile Include="$(UnityScripts)Iot/Core/*.cs" Link="Shared/Iot/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ppy.SDL3-CS" Version="2026.1002.1" />
+    <PackageReference Include="ImGui.NET" Version="1.91.6.1" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+  </ItemGroup>
+
+  <!-- ImGui.NET ships no linux-arm64 native library; scripts/build-cimgui.sh builds it. -->
+  <PropertyGroup>
+    <CimguiArm64>$(MSBuildThisFileDirectory)../../native/linux-arm64/libcimgui.so</CimguiArm64>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'linux-arm64' And Exists('$(CimguiArm64)')">
+    <None Include="$(CimguiArm64)" Link="libcimgui.so" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="WarnMissingCimgui" BeforeTargets="Build" Condition="'$(RuntimeIdentifier)' == 'linux-arm64' And !Exists('$(CimguiArm64)')">
+    <Warning Text="native/linux-arm64/libcimgui.so is missing: run SDLI/scripts/build-cimgui.sh first, or the app will fail to start on ARM64." />
+  </Target>
+
+</Project>
