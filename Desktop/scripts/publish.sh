@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Self-contained build (no .NET needed on the target) into Desktop/out/<rid>/.
 #
-#   ./scripts/publish.sh                 # linux-arm64 (Raspberry Pi 5, 64-bit Raspberry Pi OS)
+#   ./scripts/publish.sh                 # linux-arm64
 #   ./scripts/publish.sh linux-x64       # x86_64 Linux
 #
 # Copy out/<rid>/ to the target and run ./vrcommand-desktop (see Desktop/README.md for flags).

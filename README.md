@@ -27,8 +27,8 @@ drone/IoT kodunu kullanır:
 
 | | **Unity arayüzü (VR)** | **SDL masaüstü uygulaması** |
 |---|---|---|
-| Ne için | Gözlükle, göz izlemeli asıl deneyim | Gözlüksüz geliştirme/deneme; Unity çalıştıramayan makineler (Raspberry Pi 5) |
-| Platform | Windows | Windows, Linux (x86_64 ve ARM64 / Raspberry Pi 5) |
+| Ne için | Gözlükle, göz izlemeli asıl deneyim | Gözlüksüz geliştirme/deneme; Unity çalıştıramayan makineler |
+| Platform | Windows | Windows, Linux |
 | Bakış | Göz izleyici (SRanipal) | Fare imleci |
 | Çift kırpma | Gözler | Görüntüye sol tık |
 | Klasör | `Assets/` (Unity 2022.3.32f1) | `Desktop/` ([ayrıntılı belge](Desktop/README.md)) |
@@ -110,7 +110,7 @@ değerini değiştirin** ve ESP32'lerdeki `IOT_KEY` ile aynı yapın; depodaki d
    ```
 
 > Windows paketi derleniyor (`vrcommand-desktop.exe`, `SDL3.dll`, `cimgui.dll`) ama **henüz Windows'ta
-> denenmedi**. Uygulama Linux'ta (x86_64 ve ARM64) test edildi.
+> denenmedi**. Uygulama Linux'ta test edildi.
 
 | Girdi | İşlev |
 |---|---|
@@ -147,30 +147,8 @@ cd Bitirme/Desktop
 dotnet run --project src/VrCommand.Desktop
 ```
 
-**Raspberry Pi 5** (64-bit Raspberry Pi OS):
-
-1. Paketi hazırlayın (PC'de çapraz derleme ya da doğrudan Pi'de):
-   ```bash
-   cd Desktop
-   ./scripts/publish.sh          # → out/linux-arm64/ (.NET gerekmez, ~90 MB)
-   ```
-   ImGui'nin ARM64 kütüphanesini de derler. PC'de `g++-aarch64-linux-gnu`, Pi'de `g++` gerekir.
-2. `out/linux-arm64/` klasörünü Pi'ye kopyalayın. Pi'de `sudo apt install ffmpeg fonts-dejavu-core libegl1 libgles2`.
-   Masaüstü olmayan Raspberry Pi OS'ta `libegl1` ve `libgles2` (GPU ile çizim) genelde eksiktir; yoksa uygulama
-   yazılımla çizer, çalışır ama daha yavaştır.
-3. Çalıştırın:
-   ```bash
-   ./vrcommand-desktop                    # masaüstünde pencere (Wayland/X11)
-   ./vrcommand-desktop --driver kmsdrm    # masaüstü olmadan, doğrudan ekrana (en hafif)
-   ```
-   `kmsdrm` modu masaüstü oturumu açık değilken metin konsolundan çalıştırılmalı. Kullanıcı `video`,
-   `render` ve `input` gruplarında olmalı (varsayılan `pi` kullanıcısı öyledir).
-
-**Performans:** Pi 5'te donanımsal H.264 çözücü yok; video CPU'da çözülür. Kameradan 1080p yerine **720p**
-göndermek en etkili iyileştirmedir. Ayrıntılar: [Desktop/README.md](Desktop/README.md).
-
-> Uygulama gerçek bir **Raspberry Pi 5**'te sanal odada ve canlı kamerayla çalıştırıldı (yazılım çizici:
-> kamera paneli ~47 kare/s, QR taraması ~20 ms). GPU ile çizim ve `kmsdrm` modu henüz Pi'de denenmedi.
+Video CPU'da çözülür; zayıf bir bilgisayarda kameradan 1080p yerine **720p** göndermek en etkili iyileştirmedir.
+Ayrıntılar: [Desktop/README.md](Desktop/README.md).
 
 #### Unity arayüzü
 
@@ -216,8 +194,8 @@ The project has **two interfaces**. Both use the same config file
 
 | | **Unity interface (VR)** | **SDL desktop app** |
 |---|---|---|
-| Purpose | The full headset experience with eye tracking | Development and testing without a headset; machines that cannot run Unity (Raspberry Pi 5) |
-| Platform | Windows | Windows, Linux (x86_64 and ARM64 / Raspberry Pi 5) |
+| Purpose | The full headset experience with eye tracking | Development and testing without a headset; machines that cannot run Unity |
+| Platform | Windows | Windows, Linux |
 | Gaze | Eye tracker (SRanipal) | Mouse cursor |
 | Double blink | Eyes | Left click on the picture |
 | Folder | `Assets/` (Unity 2022.3.32f1) | `Desktop/` ([detailed docs](Desktop/README.md)) |
@@ -299,7 +277,7 @@ same value as `IOT_KEY` on the ESP32s; the value in the repo is only a placehold
    ```
 
 > The Windows package builds (`vrcommand-desktop.exe`, `SDL3.dll`, `cimgui.dll`) but has **not been tried on
-> Windows yet**. The app has been tested on Linux (x86_64 and ARM64).
+> Windows yet**. The app has been tested on Linux.
 
 | Input | Action |
 |---|---|
@@ -337,31 +315,8 @@ cd Bitirme/Desktop
 dotnet run --project src/VrCommand.Desktop
 ```
 
-**Raspberry Pi 5** (64-bit Raspberry Pi OS):
-
-1. Build the package (cross-build on a PC, or directly on the Pi):
-   ```bash
-   cd Desktop
-   ./scripts/publish.sh          # → out/linux-arm64/ (no .NET needed, ~90 MB)
-   ```
-   This also builds ImGui's ARM64 library. It needs `g++-aarch64-linux-gnu` on a PC, or `g++` on the Pi.
-2. Copy `out/linux-arm64/` to the Pi. On the Pi, `sudo apt install ffmpeg fonts-dejavu-core libegl1 libgles2`.
-   Raspberry Pi OS without a desktop usually lacks `libegl1` and `libgles2` (GPU drawing); without them the app
-   draws in software, which works but is slower.
-3. Run it:
-   ```bash
-   ./vrcommand-desktop                    # in a desktop window (Wayland/X11)
-   ./vrcommand-desktop --driver kmsdrm    # no desktop, straight to the screen (lightest)
-   ```
-   Run `kmsdrm` mode from a text console while no desktop session is running. The user must be in the
-   `video`, `render` and `input` groups (the default `pi` user is).
-
-**Performance:** the Pi 5 has no hardware H.264 decoder, so video is decoded on the CPU. Sending **720p**
-instead of 1080p from the camera is the most effective improvement. Details: [Desktop/README.md](Desktop/README.md).
-
-> The app has run on a real **Raspberry Pi 5** in the virtual room and with the live camera (software renderer:
-> camera panel about 47 frames/s, QR scans about 20 ms). GPU drawing and `kmsdrm` mode have not been tried on
-> the Pi yet.
+Video is decoded on the CPU; on a weak computer, sending **720p** instead of 1080p from the camera is the most
+effective improvement. Details: [Desktop/README.md](Desktop/README.md).
 
 #### Unity interface
 

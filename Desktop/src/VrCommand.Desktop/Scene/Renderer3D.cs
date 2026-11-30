@@ -18,7 +18,7 @@ namespace VrCommand.Desktop.Scene
 
     /// <summary>
     /// Minimal software 3D on top of SDL's 2D renderer: transform to view space, clip against the near plane,
-    /// project, and hand triangles to SDL_RenderGeometry (GPU-drawn by SDL's backend, e.g. OpenGL ES on a Pi).
+    /// project, and hand triangles to SDL_RenderGeometry (GPU-drawn by SDL's backend, e.g. OpenGL ES).
     /// No depth buffer: callers draw back to front. Texture mapping is affine per triangle, so large textured
     /// surfaces are subdivided to keep the perspective error invisible.
     /// </summary>

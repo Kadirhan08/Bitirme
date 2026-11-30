@@ -11,7 +11,7 @@ namespace VrCommand.Desktop.Platform
 {
     /// <summary>
     /// Dear ImGui on top of SDL3's 2D renderer (port of imgui_impl_sdl3 + imgui_impl_sdlrenderer3).
-    /// SDL picks the GPU backend (OpenGL ES 2 on a Raspberry Pi), so this works in a desktop window
+    /// SDL picks the GPU backend (e.g. OpenGL ES 2), so this works in a desktop window
     /// (Wayland / X11) and without a desktop (KMSDRM) from the same binary.
     /// </summary>
     public sealed unsafe class ImGuiSdl : IDisposable
@@ -54,7 +54,7 @@ namespace VrCommand.Desktop.Platform
 
         static readonly string[] FontCandidates =
         {
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",          // Debian, Ubuntu, Raspberry Pi OS
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",          // Debian, Ubuntu
             "/usr/share/fonts/TTF/DejaVuSans.ttf",                      // Arch
             "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",        // Fedora
             "/usr/share/fonts/dejavu/DejaVuSans.ttf",

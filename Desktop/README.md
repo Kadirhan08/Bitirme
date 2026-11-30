@@ -1,9 +1,8 @@
-# VR Command: desktop / Raspberry Pi version
+# VR Command: desktop version
 
-A lightweight desktop version of the VR app for Linux (x86_64 and ARM64) and Windows, built with
-**SDL3 + Dear ImGui** instead of Unity. It runs on machines that cannot run Unity, including a
-Raspberry Pi 5, in a desktop window or full-screen without a desktop. The Windows build has not been tried on
-Windows yet.
+A lightweight desktop version of the VR app for Linux and Windows, built with **SDL3 + Dear ImGui** instead
+of Unity. It runs on machines that cannot run Unity, in a desktop window or full-screen. The Windows build has
+not been tried on Windows yet.
 
 The window is the **headset view**. The **mouse is the gaze point** and a **left click is a double blink**: it
 selects the QR code you are looking at. This goes further than the Unity app's mouse fallback, where the mouse
@@ -46,8 +45,8 @@ Desktop/
 │   ├── Services/               ports of VehicleLinkBehaviour, IotHubBehaviour, CameraMenu, ObjectCommandSender
 │   └── Ui/                     ImGui panels (ports of DroneMenu, IotMenu, CameraMenu)
 ├── tests/VrCommand.Desktop.Tests/
-├── scripts/build-cimgui.sh     ARM64 build of ImGui's native library
-├── scripts/publish.sh          self-contained bundle for the Pi (no .NET needed there)
+├── scripts/build-cimgui.sh     builds ImGui's native library for ARM64 Linux (ImGui.NET ships none)
+├── scripts/publish.sh          self-contained bundle (no .NET needed on the target machine)
 └── tools/fake_iot_device.py    simulated ESP32 for testing the IoT hub without hardware
 ```
 
@@ -101,7 +100,7 @@ unregistered sample (selecting it shows "no registered command"). Moving is the 
 As in the Unity app, the QR codes are found by scanning the picture you see. After drawing the room, the app
 reads it back and gives it to the same ZXing scanner as a camera frame. It does this only when the view
 changes. The room is drawn with SDL's own renderer (`SDL_RenderGeometry`), so it needs no extra library and runs
-on the same backends as the rest of the app (OpenGL ES on a Raspberry Pi).
+on the same backends as the rest of the app.
 
 The **camera panel** follows the head (Unity `followHead`), so walking or looking around does not move it. Its
 width matches the camera's field of view (`hfov` in `vr_command.json`, Unity `matchCameraFov`), so a small
@@ -123,42 +122,23 @@ is in `vr_command.json` as `kpi5_kamera` (`tcp://kpi5.local:5000`, format `mjpeg
 `"extraInputArgs": "-probesize 1000000"`: both apps open streams with a tiny probe for low delay, and MJPEG
 never starts with it. The example webcam delivers about 15 fps in a dim room; more light raises it.
 
-## Raspberry Pi 5
-
-Use **64-bit** Raspberry Pi OS. On the Pi:
-
-```bash
-sudo apt install ffmpeg fonts-dejavu-core libegl1 libgles2
-# libegl1 + libgles2 let SDL draw with the GPU (OpenGL ES). Raspberry Pi OS without a desktop often lacks them;
-# the app then falls back to software drawing, which works but costs CPU.
-```
-
-Build the bundle, either on a PC (cross-build) or on the Pi itself:
+## Self-contained package and no-desktop mode
 
 ```bash
 cd Desktop
-./scripts/publish.sh            # → out/linux-arm64/ (self-contained, ~90 MB)
+./scripts/publish.sh linux-x64   # → out/linux-x64/ (self-contained, ~90 MB: the target needs no .NET, only ffmpeg)
 ```
 
-`publish.sh` runs `scripts/build-cimgui.sh` first if needed. ImGui.NET ships no ARM64 Linux library,
-so we build it. On a PC that needs `g++-aarch64-linux-gnu`; on the Pi it needs `g++`. Copy
-`out/linux-arm64/` to the Pi, then:
+`./vrcommand-desktop --driver kmsdrm` draws straight to the screen without a desktop session. Run it from a text
+console with no desktop holding the display; the user must be in the `video`, `render` and `input` groups.
 
-```bash
-./vrcommand-desktop                     # in a desktop window (Wayland/X11)
-./vrcommand-desktop --driver kmsdrm     # no desktop: straight to the screen (lowest overhead)
-```
+## Performance notes for weak machines
 
-`--driver kmsdrm` must run from a text console, with no desktop session holding the display. The
-user must be in the `video`, `render` and `input` groups (the default `pi` user is).
-
-### Performance notes for weak machines
-
-- **Video decode is the main cost.** The Pi 5 has *no* hardware H.264 decoder, so ffmpeg decodes on
-  the CPU. Sending **720p instead of 1080p** from the camera is the most effective change.
+- **Video decode is the main cost.** ffmpeg decodes on the CPU. Sending **720p instead of 1080p** from the
+  camera is the most effective change.
   `--video-max-width 960` lets ffmpeg downscale, but that also costs CPU.
 - ffmpeg outputs **yuv420p**, 2.7× less data than RGBA. The frame goes to the GPU as a YUV texture
-  and SDL converts it to RGB on the GPU (OpenGL ES on the Pi).
+  and SDL converts it to RGB on the GPU.
 - The UI is **drawn only when something changes**: a new video frame, input, a QR result, or a 4 Hz
   telemetry tick. Without video the app mostly sleeps.
 - QR scanning runs on a background thread on the luma plane, at most 5 times per second, with only one
@@ -189,18 +169,14 @@ exits 0/1.
 
 ## Known limitations / status
 
-- Verified on x86_64 Linux, where the room `--smoke` test passes with the software, OpenGL ES, OpenGL and
-  Vulkan renderers, and on a **real Raspberry Pi 5** with SDL's *software* renderer (the test Pi lacked
-  `libegl1`/`libgles2`). On the Pi both `--smoke` tests pass (room and camera panel). The live USB camera on the
-  camera panel is drawn at about 47 frames/s with QR scans of about 20 ms, and a room scan takes about 45 ms.
-  GPU drawing and the KMSDRM path have not been tried on the Pi yet.
+- Verified on x86_64 Linux, where the `--smoke` tests pass with the software, OpenGL ES, OpenGL and Vulkan
+  renderers. The KMSDRM path has not been tried yet.
 - The room is built for a handful of devices: with more, the start position moves back so the row still fits
   in view (also for a narrow window), and codes get smaller (about 2.5 px per module with six). If devices
   arrive later (an IoT device announcing itself) the view moves back only if you have not moved yet; otherwise
   a notice says to press `C`. Codes seen from a steep side angle are often not read; walk around to face them.
-- QR engine: ZXing only. The WeChat/OpenCV engine of the Unity app is not used, because its ARM64
-  package pulls in GTK and a specific FFmpeg version. ZXing reads codes down to about 2 px per module
-  with the zoom-around-gaze pass.
+- QR engine: ZXing only. The WeChat/OpenCV engine of the Unity app is not used, to keep the app free of native
+  OpenCV dependencies. ZXing reads codes down to about 2 px per module with the zoom-around-gaze pass.
 - When run from the repo, the IoT approval file (`iot.devicesFile`) is written next to the config in
   `Assets/StreamingAssets/`, the same place the Unity app writes it. Approvals are therefore shared
   between the two apps on the same machine.
