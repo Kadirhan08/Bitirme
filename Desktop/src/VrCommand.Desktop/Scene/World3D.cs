@@ -104,6 +104,22 @@ namespace VrCommand.Desktop.Scene
                 });
             }
             Version++;
+            PlaceHome();
+        }
+
+        /// <summary>
+        /// Sets the start position (Camera.Home) far enough back that the whole row of devices fits in a 16:9
+        /// view, and the start pitch so the row sits a little below the centre. The viewer is not moved; the app
+        /// resets the camera once at start and the C key goes there.
+        /// </summary>
+        void PlaceHome()
+        {
+            float halfRow = Math.Max(0, Devices.Count - 1) * DeviceSpacing * 0.5f + DeviceWidth * 0.5f + 0.05f;
+            float tanHalfH = MathF.Tan(Camera.FovY * 0.5f) * 16f / 9f;
+            float dist = Math.Max(Camera3D.StartPosition.Z - DeviceFrontZ, halfRow / (tanHalfH * 0.9f));
+            Camera.Home = new Vector3(0f, Camera3D.EyeHeight, DeviceFrontZ + dist);
+            float drop = Camera3D.EyeHeight - (TableTop + DeviceHeight * 0.5f);
+            Camera.HomePitch = -0.8f * MathF.Atan2(drop, dist);
         }
 
         // ------------------------------------------------------------------ picture mapping
@@ -115,10 +131,11 @@ namespace VrCommand.Desktop.Scene
             return Viewport.Contains(window);
         }
 
+        /// <summary>Always maps (also just outside the viewport, e.g. a padded outline corner); drawing clips it.</summary>
         public bool ImageToWindow(Vector2 image, out Vector2 window)
         {
             window = image + new Vector2(Viewport.X, Viewport.Y);
-            return Viewport.Contains(window);
+            return true;
         }
 
         /// <summary>The four corners of a device's QR sticker in window pixels (false if not fully in front of the viewer).</summary>

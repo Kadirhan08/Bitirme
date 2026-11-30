@@ -58,6 +58,14 @@ namespace VrCommand.Desktop.Qr
             reader.Options.PossibleFormats = new List<BarcodeFormat> { BarcodeFormat.QR_CODE };
         }
 
+        const int MinSize = 21;   // smallest QR code, in pixels at one pixel per module
+
+        void Publish(List<QrHit> list, double stamp)
+        {
+            lastHits = list.ToArray();
+            Interlocked.Exchange(ref lastStamp, stamp);
+        }
+
         /// <summary>True when a new scan may start (no scan in flight, interval elapsed).</summary>
         public bool Ready(double now) => !scanning && now >= nextScan;
 
@@ -87,7 +95,8 @@ namespace VrCommand.Desktop.Qr
         /// <summary>Synchronous scan (tests, tools).</summary>
         public QrHit[] ScanNow(byte[] luma, int w, int h, Vector2? gazePx)
         {
-            gray = luma;
+            if (gray == null || gray.Length != w * h) gray = new byte[w * h];
+            Buffer.BlockCopy(luma, 0, gray, 0, w * h);   // own copy: a later Submit must not write into the caller's array
             Scan(w, h, 0, gazePx);
             return lastHits;
         }
@@ -99,10 +108,11 @@ namespace VrCommand.Desktop.Qr
             {
                 reader.Options.TryHarder = TryHarder;
                 var list = new List<QrHit>();
+                if (w < MinSize || h < MinSize) { Publish(list, stamp); return; }   // a window shrunk to nothing
                 AddResults(list, reader.DecodeMultiple(new PlanarYUVLuminanceSource(gray, w, h, 0, 0, w, h, false)), Vector2.Zero, 1f);
                 if (TilePass && ++tileCounter >= Math.Max(1, TileEvery)) { tileCounter = 0; ScanTiles(list, w, h); }
 
-                if (gazePx.HasValue && !list.Exists(q => Contains(q, gazePx.Value)))
+                if (gazePx.HasValue && Math.Min(w, h) >= 2 && !list.Exists(q => Contains(q, gazePx.Value)))
                 {
                     int cs = Math.Min(ZoomCropSize, Math.Min(w, h));
                     int f = Math.Max(2, ZoomFactor);
@@ -113,10 +123,14 @@ namespace VrCommand.Desktop.Qr
                     Upscale(gray, w, x0, y0, cs, f, zoom);
                     AddResults(list, reader.DecodeMultiple(new PlanarYUVLuminanceSource(zoom, zs, zs, 0, 0, zs, zs, false)), new Vector2(x0, y0), 1f / f);
                 }
-                lastHits = list.ToArray();
-                Interlocked.Exchange(ref lastStamp, stamp);
+                Publish(list, stamp);
             }
-            catch (Exception e) { Log.Warn("[QR] tarama hatası: " + e.Message); }
+            catch (Exception e)
+            {
+                Log.Warn("[QR] tarama hatası: " + e.Message);
+                // Still publish (with no codes): callers wait for this stamp before scanning the same picture again.
+                Publish(new List<QrHit>(), stamp);
+            }
             finally
             {
                 totalMs += sw.Elapsed.TotalMilliseconds;

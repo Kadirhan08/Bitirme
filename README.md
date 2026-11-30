@@ -117,14 +117,14 @@ değerini değiştirin** ve ESP32'lerdeki `IOT_KEY` ile aynı yapın; depodaki d
 | Sol tık / `B` | Çift kırpma: bakılan QR'ın eylemini çalıştır |
 | `V` / `H` | Kamerayı kapat, passthrough'a (sanal oda) dön |
 | `W` `A` `S` `D`, `Q`/`E`, `R`/`F`, sağ tık sürükle | Odada yürü, dön, yukarı/aşağı bak, etrafa bak (`Shift` koş, `C` başa dön) |
-| `I` | Kamera panelinin çevresi siyah / arkada oda görünsün |
+| `I` | Kamera panelinin çevresi siyah / arkada oda görünsün (oda masaüstüne özgü; Unity'de arkada passthrough yok) |
 | `Tab` | Telemetri |
 | `T` `L` `Boşluk` oklar `PgUp`/`PgDn` `Z`/`X` | Drone komutları (Drone panelinden kapatılabilir) |
 | `F11` / `F12` / `Ctrl+Q` | Tam ekran / ekran görüntüsü / çıkış |
 
 Pencere, Unity uygulamasındaki gibi gözlüğün görüşüdür. Kamera açık değilken **passthrough** görünür. Masaüstünde
-gözlük kamerası olmadığı için bu, 3B bir odadır (`demo_qr`): masada her `vr_command.json` nesnesi, onaylanmış
-her IoT cihazı ve bir kayıtsız örnek için QR kodlu bir cihaz durur. Uygulama, Unity'nin gözlük kamerasını
+gözlük kamerası olmadığı için bu, 3B bir odadır (`demo_qr`): masada her `vr_command.json` nesnesi, QR kodu
+bildiren her onaylı IoT cihazı ve bir kayıtsız örnek için QR kodlu bir cihaz durur. Uygulama, Unity'nin gözlük kamerasını
 taradığı gibi bu görüntüyü tarar: yürüyün, QR'a bakın, tıklayın. Bir kamera açıldığında (menüden ya da
 `camera` türündeki bir nesnenin QR'ına bakıp tıklayarak) görüntüsü Unity'deki gibi **kafaya sabit** bir
 panelde, kameranın gerçek görüş açısı (`hfov`) kadar geniş ve çevresi siyah gösterilir.
@@ -186,7 +186,7 @@ kullanın.
   arayüzde de onaylayıp kontrol edebilirsiniz.
 - **Raspberry Pi USB kamera:** `Desktop/tools/pi-camera-stream.sh` webcam'i TCP 5000'den yayınlar; ayarlarda
   `kpi5_kamera` olarak kayıtlı. Ayrıntılar: [Desktop/README.md](Desktop/README.md#raspberry-pi-usb-camera).
-- **Testler:** `cd Desktop && dotnet test` (36 test). Ekransız uçtan uca kontrol:
+- **Testler:** `cd Desktop && dotnet test` (42 test). Ekransız uçtan uca kontrol:
   `dotnet run --project src/VrCommand.Desktop -- --smoke 30`
 
 ---
@@ -305,14 +305,14 @@ same value as `IOT_KEY` on the ESP32s; the value in the repo is only a placehold
 | Left click / `B` | Double blink: run the gazed QR's action |
 | `V` / `H` | Close the camera, back to the passthrough (virtual room) |
 | `W` `A` `S` `D`, `Q`/`E`, `R`/`F`, right-drag | Walk, turn, look up/down, look around in the room (`Shift` runs, `C` resets) |
-| `I` | Black around the camera panel / show the room behind it |
+| `I` | Black around the camera panel / show the room behind it (desktop only; Unity shows no passthrough behind it) |
 | `Tab` | Telemetry |
 | `T` `L` `Space` arrows `PgUp`/`PgDn` `Z`/`X` | Drone commands (can be turned off in the Drone panel) |
 | `F11` / `F12` / `Ctrl+Q` | Fullscreen / screenshot / quit |
 
 The window is the headset view, as in the Unity app. With no camera open you see the **passthrough**. The
 desktop has no headset camera, so this is a 3D room (`demo_qr`): on its table stands one QR-coded device for
-every `vr_command.json` object, every approved IoT device, and one unregistered sample. The app scans this
+every `vr_command.json` object, every approved IoT device that announces a QR code, and one unregistered sample. The app scans this
 picture the way the Unity app scans the headset camera: walk up, look at a QR, click. When a camera is opened
 (from the menu, or by looking at the QR of a `camera` object and clicking), its picture is shown as in Unity: a
 **head-locked** panel as wide as the camera's real field of view (`hfov`), with black around it.
@@ -374,5 +374,5 @@ this is untested and the project's native plugins are Windows builds. Use the SD
   you can approve and control from either interface.
 - **Raspberry Pi USB camera:** `Desktop/tools/pi-camera-stream.sh` streams the webcam on TCP 5000; it is in the
   config as `kpi5_kamera`. Details: [Desktop/README.md](Desktop/README.md#raspberry-pi-usb-camera).
-- **Tests:** `cd Desktop && dotnet test` (36 tests). Headless end-to-end check:
+- **Tests:** `cd Desktop && dotnet test` (42 tests). Headless end-to-end check:
   `dotnet run --project src/VrCommand.Desktop -- --smoke 30`

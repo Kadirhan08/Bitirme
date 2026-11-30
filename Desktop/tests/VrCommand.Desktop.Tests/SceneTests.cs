@@ -77,6 +77,7 @@ namespace VrCommand.Desktop.Tests
             var w = new World3D();
             w.SetQrCodes(new[] { ("masa_lambasi", "Masa lambası"), ("kpi5_kamera", "Pi 5"), ("rpi_kamera", "RPi"), ("kayitsiz_ornek", "") });
             w.Layout(Vp);
+            w.Camera.Reset();
             return w;
         }
 
@@ -103,6 +104,26 @@ namespace VrCommand.Desktop.Tests
                 float pxPerModule = Vector2.Distance(tl, tr) / modules;
                 Assert.True(pxPerModule >= 3f, $"{d.Qr}: {pxPerModule:F1} px per module");   // ZXing needs ~2–3
             }
+        }
+
+        [Fact]
+        public void StartViewBacksOffSoSixDevicesFit()
+        {
+            var w = new World3D();
+            var codes = new[] { ("masa_lambasi", "Lamba"), ("kpi5_kamera", "Pi 5"), ("rpi_kamera", "RPi"), ("sahte_lamba", "Sahte"),
+                                ("sahte_fan", "Fan"), ("kayitsiz_ornek", "") };
+            w.SetQrCodes(codes);
+            w.Layout(Vp);
+            w.Camera.Reset();
+            Assert.True(w.Camera.Position.Z > Camera3D.StartPosition.Z);              // further back than with four
+            foreach (var d in w.Devices)
+            {
+                Assert.True(w.ProjectQr(d, out var tl, out var tr, out var br, out var bl), d.Qr);
+                foreach (var p in new[] { tl, tr, br, bl }) Assert.True(Vp.Contains(p), $"{d.Qr} corner {p} off screen");
+                Assert.True(Vector2.Distance(tl, tr) / World3D.QrModules(d.Qr).GetLength(0) >= 2.5f, d.Qr);
+            }
+            var four = MakeWorld();
+            Assert.Equal(Camera3D.StartPosition.Z, four.Camera.Home.Z, 3);             // four still fit from the usual place
         }
 
         [Fact]

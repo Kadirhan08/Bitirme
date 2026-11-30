@@ -94,6 +94,70 @@ namespace VrCommand.Desktop.Tests
             t.Update(2.0, null, 0, null);
             Assert.Equal(0, t.Count);
         }
+
+        [Fact]
+        public void SlowScanDeliversLiveCodes()
+        {
+            var t = new QrTracker { ForgetAfter = 1.5f };
+            t.Update(2.0, new[] { Hit("a", 0, 0) }, 0.0, null);              // a scan started at 0 arrives at 2 s
+            Assert.Equal(1, t.Count);
+        }
+
+        [Fact]
+        public void KeepAliveKeepsOnlyTheLatestScansCodes()
+        {
+            var t = new QrTracker { ForgetAfter = 1.5f };
+            t.Update(0, new[] { Hit("old", 0, 0) }, 0, null);
+            t.Update(1.0, new[] { Hit("new", 300, 0) }, 1.0, null);
+            for (double now = 1.2; now < 5; now += 0.2) { t.KeepAlive(now); t.Update(now, null, 1.0, null); }
+            Assert.True(t.TryGet("new", out _));                              // still in the unchanged picture
+            Assert.False(t.TryGet("old", out _));                             // not in the latest scan: expires
+        }
+
+        [Fact]
+        public void ReplaceOnScanDropsCodesTheNewScanDidNotSee()
+        {
+            var t = new QrTracker { ReplaceOnScan = true };
+            t.Update(0, new[] { Hit("a", 0, 0), Hit("b", 300, 0) }, 0, null);
+            t.Update(0.2, new[] { Hit("b", 320, 0) }, 0.2, null);
+            Assert.False(t.TryGet("a", out _));
+            Assert.True(t.TryGet("b", out var b));
+            Assert.Equal(320, b.Min.X);
+            t.ReplaceOnScan = false;
+            t.Update(0.4, new[] { Hit("c", 600, 0) }, 0.4, null);             // camera mode: merge
+            Assert.True(t.TryGet("b", out _) && t.TryGet("c", out _));
+        }
+    }
+
+    public class HeadsetViewTests
+    {
+        [Fact]
+        public void PassthroughRoomIsTheDefaultAndClosingACameraReturnsToIt()
+        {
+            var cams = new CameraService();
+            cams.Load(new AppConfigData { cameras = new[] { new CameraEntry { id = "uzak", url = "tcp://127.0.0.1:1", hfov = 50 } } });
+            Assert.True(cams.ShowingRoom);
+            Assert.Equal(DemoSources.QrId, cams.Active.id);
+            Assert.True(cams.Open(DemoSources.QrId));                        // opening the room needs no ffmpeg
+            Assert.True(cams.ShowingRoom);
+            Assert.Null(cams.Source);
+            Assert.False(cams.Open("yok"));                                   // unknown id: stays in the room
+            Assert.True(cams.ShowingRoom);
+        }
+
+        [Fact]
+        public unsafe void CameraPanelIsAsWideAsTheCamerasFieldOfView()
+        {
+            var cam = new VrCommand.Desktop.Scene.Camera3D();                 // 60° vertical field of view
+            Assert.Equal(690f, cam.PanelWidth(60f, 690f), 1);                // 60° wide → as wide as the view is tall
+            float w62 = cam.PanelWidth(62f, 690f);
+            Assert.InRange(w62, 718f, 719f);                                  // 690 · tan 31° / tan 30°
+            Assert.Equal(w62, cam.PanelWidth(0f, 690f));                      // no hfov: Unity's 62°
+            var view = new VideoView(null);
+            view.LayoutCentered(new Vector2(640, 375), w62);
+            Assert.Equal(new Vector2(640, 375), view.DestMin + view.DestSize * 0.5f);
+            Assert.Equal(w62 * 9f / 16f, view.DestSize.Y, 2);                 // no frame yet: 16:9
+        }
     }
 
     public class QrScannerTests
@@ -152,9 +216,8 @@ namespace VrCommand.Desktop.Tests
                         luma[py * w + px] = m[(int)(u * n), (int)(v * n)] ? (byte)20 : (byte)244;
                     }
             }
-            var plain = new QrScanner { TilePass = false }.ScanNow(luma, w, h, null);
             var withTiles = new QrScanner { TileEvery = 1 }.ScanNow(luma, w, h, null);
-            Assert.True(plain.Length < texts.Length, $"multi-code pass alone read all: {plain.Length}");   // the case the tiles exist for
+            // (ZXing 0.16's multi-code pass alone reads only some of these; not asserted, so a better ZXing passes too.)
             Assert.Equal(texts.OrderBy(s => s), withTiles.Select(x => x.Text).OrderBy(s => s));
         }
 

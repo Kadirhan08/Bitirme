@@ -47,10 +47,12 @@ namespace VrCommand.Desktop.Qr
         {
             if (scan != null && scanStamp != mergedStamp)
             {
+                // Seen "now" (when the result arrived), not when the scan started: a scan slower than ForgetAfter
+                // must not deliver codes that are already expired.
                 mergedStamp = scanStamp;
-                freshSeen = scanStamp;
+                freshSeen = now;
                 if (ReplaceOnScan) tracks.Clear();
-                foreach (var q in scan) tracks[q.Text] = new Track { Hit = q, LastSeen = scanStamp };
+                foreach (var q in scan) tracks[q.Text] = new Track { Hit = q, LastSeen = now };
             }
             expired.Clear();
             foreach (var kv in tracks) if (now - kv.Value.LastSeen > ForgetAfter) expired.Add(kv.Key);

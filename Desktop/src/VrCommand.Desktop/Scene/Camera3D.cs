@@ -18,6 +18,9 @@ namespace VrCommand.Desktop.Scene
 
         public Vector3 Position = StartPosition;
         public float Yaw, Pitch = StartPitch;
+        /// <summary>Where <see cref="Reset"/> (the C key) puts the viewer; the room moves it back when the table grows.</summary>
+        public Vector3 Home = StartPosition;
+        public float HomePitch = StartPitch;
         public float FovY = 60f * MathF.PI / 180f;
         public float Near = 0.05f;
 
@@ -27,7 +30,17 @@ namespace VrCommand.Desktop.Scene
         public Vector3 Up => Vector3.Cross(Right, Forward);
         public Matrix4x4 View => Matrix4x4.CreateLookAt(Position, Position + Forward, Vector3.UnitY);
 
-        public void Reset() { Position = StartPosition; Yaw = 0f; Pitch = StartPitch; }
+        public void Reset() { Position = Home; Yaw = 0f; Pitch = HomePitch; }
+
+        /// <summary>
+        /// Width in pixels of a head-locked panel as wide as a camera's horizontal field of view (Unity
+        /// GazeOnCameraFeed with matchCameraFov), in a viewport <paramref name="viewportHeight"/> pixels tall.
+        /// </summary>
+        public float PanelWidth(float hfovDegrees, float viewportHeight)
+        {
+            float hfov = hfovDegrees > 1f ? hfovDegrees : 62f;   // Unity's fallback for a camera without hfov
+            return viewportHeight * MathF.Tan(hfov * 0.5f * MathF.PI / 180f) / MathF.Tan(FovY * 0.5f);
+        }
 
         /// <summary>Keyboard movement for one frame. Axes are -1..1. Returns true if the camera moved.</summary>
         public bool Move(float dt, float forward, float strafe, float turn, float look, bool run)

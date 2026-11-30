@@ -24,7 +24,7 @@ around it.
 | Drone | MAVLink to ArduPilot/SITL, the same commands and safety rules, and the external intent (EEG) UDP port |
 | IoT hub | Signed UDP hub: approve new devices, live controls (toggle/slider/enum/button) |
 
-**Not included:** headset eye tracking and passthrough (that part stays on Windows), and the
+**Not included:** headset eye tracking and the real headset-camera passthrough (that part stays on Windows), and the
 WeChat/OpenCV QR engine (ZXing is used instead; see *Raspberry Pi notes*).
 
 ## How it relates to the Unity project
@@ -79,7 +79,7 @@ then the file next to the binary, then `Assets/StreamingAssets/vr_command.json` 
 | Mouse | gaze (red marker; turns yellow on a QR) |
 | Left click, or `B` | double blink: run the gazed QR's action |
 | `V` / `H` | close the camera, back to the passthrough room (as in the VR app) |
-| `I` | black around the camera panel on/off (Unity's `immersive`; off shows the room behind it) |
+| `I` | black around the camera panel on/off (Unity's `immersive`). Off shows the room behind the panel, which is a desktop extra: Unity shows one feed at a time, so no passthrough appears behind a remote camera |
 | `Tab` | telemetry overlay on/off |
 | `T` `L` `Space` arrows `PgUp`/`PgDn` `Z`/`X` | drone: takeoff, land, hover, move, up/down, yaw (toggle in the Drone panel) |
 | `F11` / `F12` / `Ctrl+Q` | fullscreen / screenshot / quit |
@@ -169,7 +169,7 @@ user must be in the `video`, `render` and `input` groups (the default `pi` user 
 ## Testing
 
 ```bash
-dotnet test                                                   # shared Core, desktop logic, 3D, fake device (36 tests)
+dotnet test                                                   # shared Core, desktop logic, 3D, fake device (42 tests)
 dotnet run --project src/VrCommand.Desktop -- --smoke 30 --screenshot smoke.png              # passthrough room
 dotnet run --project src/VrCommand.Desktop -- --smoke 30 --camera qr_sheet                   # camera panel (ffmpeg)
 dotnet run --project src/VrCommand.Desktop -- --camera kpi5_kamera --exit-after 8 --screenshot live.png
@@ -178,18 +178,23 @@ sim_vehicle.py -v ArduCopter                                  # ArduPilot SITL o
 ```
 
 `--smoke` is a headless end-to-end check (SDL offscreen driver + software renderer). It opens the
-passthrough room (or the `--camera` given), waits until the scanner reads the first configured QR, moves the
-"gaze" onto it with injected SDL mouse events, clicks, and checks that the object's action ran. In the room it
-then walks towards the table and checks that the room was rescanned and the code found at its new place. It
-saves a screenshot and exits 0/1.
+passthrough room (or the `--camera` given) and waits until the scanner reads a configured QR: in the room the
+non-camera object nearest the view centre, otherwise the first one. It moves the "gaze" onto it with injected
+SDL mouse events, clicks, and checks that the object's action ran. In the room it also checks that the code was
+found where the room drew it. It then walks towards the table, checks the rescan finds the code at its new
+place, and stands still longer than unseen codes are kept, checking the code stays. It saves a screenshot and
+exits 0/1.
 
 ## Known limitations / status
 
-- Verified on x86_64 Linux and on a **real Raspberry Pi 5**, using SDL's *software* renderer (the test Pi
-  lacked `libegl1`/`libgles2`). On the Pi both `--smoke` tests pass (room and camera panel). The live USB camera
-  on the camera panel is drawn at about 47 frames/s with QR scans of about 20 ms, and a room scan takes about
-  45 ms. GPU drawing and the KMSDRM path have not been tried on the Pi yet. The earlier x86_64 checks of the
-  OpenGL ES, OpenGL and Vulkan renderers predate the passthrough room.
+- Verified on x86_64 Linux, where the room `--smoke` test passes with the software, OpenGL ES, OpenGL and
+  Vulkan renderers, and on a **real Raspberry Pi 5** with SDL's *software* renderer (the test Pi lacked
+  `libegl1`/`libgles2`). On the Pi both `--smoke` tests pass (room and camera panel). The live USB camera on the
+  camera panel is drawn at about 47 frames/s with QR scans of about 20 ms, and a room scan takes about 45 ms.
+  GPU drawing and the KMSDRM path have not been tried on the Pi yet.
+- The room is built for a handful of devices: with more, the start position moves back so the row still fits
+  in view, and codes get smaller (about 2.5 px per module with six). Codes seen from a steep side angle are
+  often not read; walk around to face them.
 - QR engine: ZXing only. The WeChat/OpenCV engine of the Unity app is not used, because its ARM64
   package pulls in GTK and a specific FFmpeg version. ZXing reads codes down to about 2 px per module
   with the zoom-around-gaze pass.
