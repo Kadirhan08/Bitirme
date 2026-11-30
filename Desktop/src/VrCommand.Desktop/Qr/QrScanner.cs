@@ -43,11 +43,14 @@ namespace VrCommand.Desktop.Qr
         double nextScan;
         volatile QrHit[] lastHits = Array.Empty<QrHit>();
         double lastStamp = double.NegativeInfinity;   // written by the worker, read by the main thread
+        double lastFailedStamp = double.NaN;          // stamp of the newest scan that threw (its LastHits are stale)
         long scans;
         double totalMs;
 
         public QrHit[] LastHits => lastHits;
         public double LastStamp => Interlocked.CompareExchange(ref lastStamp, 0, 0);
+        /// <summary>The stamp of the newest scan that failed; when it equals <see cref="LastStamp"/>, LastHits are not from that scan.</summary>
+        public double LastFailedStamp => Interlocked.CompareExchange(ref lastFailedStamp, 0, 0);
         public long ScanCount => Interlocked.Read(ref scans);
         public double AverageScanMs => scans == 0 ? 0 : totalMs / scans;
         public bool Busy => scanning;
@@ -112,7 +115,7 @@ namespace VrCommand.Desktop.Qr
                 AddResults(list, reader.DecodeMultiple(new PlanarYUVLuminanceSource(gray, w, h, 0, 0, w, h, false)), Vector2.Zero, 1f);
                 if (TilePass && ++tileCounter >= Math.Max(1, TileEvery)) { tileCounter = 0; ScanTiles(list, w, h); }
 
-                if (gazePx.HasValue && Math.Min(w, h) >= 2 && !list.Exists(q => Contains(q, gazePx.Value)))
+                if (gazePx.HasValue && !list.Exists(q => Contains(q, gazePx.Value)))
                 {
                     int cs = Math.Min(ZoomCropSize, Math.Min(w, h));
                     int f = Math.Max(2, ZoomFactor);
@@ -128,8 +131,9 @@ namespace VrCommand.Desktop.Qr
             catch (Exception e)
             {
                 Log.Warn("[QR] tarama hatası: " + e.Message);
-                // Still publish (with no codes): callers wait for this stamp before scanning the same picture again.
-                Publish(new List<QrHit>(), stamp);
+                // Still publish the stamp (callers wait for it), marked as failed; LastHits keep the previous result.
+                Interlocked.Exchange(ref lastFailedStamp, stamp);
+                Interlocked.Exchange(ref lastStamp, stamp);
             }
             finally
             {

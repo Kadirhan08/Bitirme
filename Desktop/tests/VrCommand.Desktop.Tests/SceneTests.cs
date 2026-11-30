@@ -127,6 +127,40 @@ namespace VrCommand.Desktop.Tests
         }
 
         [Fact]
+        public void LateDeviceMovesTheViewerOnlyIfTheyHaveNotMoved()
+        {
+            var four = new[] { ("masa_lambasi", "Lamba"), ("kpi5_kamera", "Pi 5"), ("rpi_kamera", "RPi"), ("kayitsiz_ornek", "") };
+            var six = new[] { ("masa_lambasi", "Lamba"), ("kpi5_kamera", "Pi 5"), ("rpi_kamera", "RPi"), ("sahte_lamba", "Sahte"),
+                              ("sahte_fan", "Fan"), ("kayitsiz_ornek", "") };
+            var w = new World3D();
+            w.SetQrCodes(four); w.Layout(Vp); w.Camera.Reset();
+            w.SetQrCodes(six);                                                         // two IoT devices announce themselves later
+            Assert.True(w.Camera.AtHome);
+            Assert.True(w.Camera.Position.Z > Camera3D.StartPosition.Z);
+            foreach (var d in w.Devices) Assert.True(w.ProjectQr(d, out var tl, out _, out var br, out _) && Vp.Contains(tl) && Vp.Contains(br), d.Qr);
+
+            var moved = new World3D();
+            moved.SetQrCodes(four); moved.Layout(Vp); moved.Camera.Reset();
+            moved.Camera.Move(0.1f, 1, 0, 0, 0, false);                                // the user walked
+            var at = moved.Camera.Position;
+            moved.SetQrCodes(six);
+            Assert.Equal(at, moved.Camera.Position);                                   // not yanked back
+            Assert.False(moved.Camera.AtHome);
+        }
+
+        [Fact]
+        public void NarrowWindowMovesTheStartBack()
+        {
+            var w = MakeWorld();
+            var wide = w.Camera.Home;
+            w.Layout(new Viewport(0, 30, 800, 690));                                   // narrower than 16:9
+            Assert.True(w.Camera.AtHome);
+            Assert.True(w.Camera.Home.Z > wide.Z);
+            foreach (var d in w.Devices)
+                Assert.True(w.ProjectQr(d, out var tl, out _, out var br, out _) && w.Viewport.Contains(tl) && w.Viewport.Contains(br), d.Qr);
+        }
+
+        [Fact]
         public void QrIsOnlyOnTheFrontOfADevice()
         {
             var w = MakeWorld();

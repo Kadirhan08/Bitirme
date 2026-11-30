@@ -104,18 +104,22 @@ namespace VrCommand.Desktop.Scene
                 });
             }
             Version++;
+            bool wasHome = Camera.AtHome;
             PlaceHome();
+            if (wasHome) Camera.Reset();   // e.g. an IoT device announced itself after start: keep the whole row in view
         }
 
+        float homeAspect = 16f / 9f;   // viewport aspect the start position was computed for
+
         /// <summary>
-        /// Sets the start position (Camera.Home) far enough back that the whole row of devices fits in a 16:9
-        /// view, and the start pitch so the row sits a little below the centre. The viewer is not moved; the app
-        /// resets the camera once at start and the C key goes there.
+        /// Sets the start position (Camera.Home) far enough back that the whole row of devices fits in the view
+        /// (at the last viewport's aspect ratio), and the start pitch so the row sits a little below the centre.
+        /// Callers move the viewer there only if they had not moved yet; the C key always goes there.
         /// </summary>
         void PlaceHome()
         {
             float halfRow = Math.Max(0, Devices.Count - 1) * DeviceSpacing * 0.5f + DeviceWidth * 0.5f + 0.05f;
-            float tanHalfH = MathF.Tan(Camera.FovY * 0.5f) * 16f / 9f;
+            float tanHalfH = MathF.Tan(Camera.FovY * 0.5f) * homeAspect;
             float dist = Math.Max(Camera3D.StartPosition.Z - DeviceFrontZ, halfRow / (tanHalfH * 0.9f));
             Camera.Home = new Vector3(0f, Camera3D.EyeHeight, DeviceFrontZ + dist);
             float drop = Camera3D.EyeHeight - (TableTop + DeviceHeight * 0.5f);
@@ -152,20 +156,53 @@ namespace VrCommand.Desktop.Scene
 
         // ------------------------------------------------------------------ drawing
 
-        public void Layout(Viewport vp) => Viewport = vp;
+        public void Layout(Viewport vp)
+        {
+            Viewport = vp;
+            float aspect = vp.W / Math.Max(1f, vp.H);
+            if (MathF.Abs(aspect - homeAspect) > 0.01f)   // window resized: the row may no longer fit from there
+            {
+                bool wasHome = Camera.AtHome;
+                homeAspect = aspect;
+                PlaceHome();
+                if (wasHome) Camera.Reset();
+            }
+        }
 
         // Unity's default procedural skybox, roughly: what the headset shows around the camera panel when
-        // GazeOnCameraFeed.immersive is off (the scene camera clears to the skybox; MainScene has nothing else).
+        // GazeOnCameraFeed.immersive is off (the eye cameras clear to the skybox; apart from the world-space gaze
+        // canvases MainScene has nothing else to see there).
         static readonly Vector4 UnitySkyTop = Rgb(0x5a, 0x78, 0xa5), UnitySkyHorizon = Rgb(0xbe, 0xc6, 0xd0);
         static readonly Vector4 UnityGroundHorizon = Rgb(0x6e, 0x6a, 0x66), UnityGround = Rgb(0x4a, 0x47, 0x44);
 
-        /// <summary>Only the skybox, following the head: the background of the non-immersive camera panel.</summary>
+        /// <summary>
+        /// Only the skybox, following the head: the background of the non-immersive camera panel. Coloured by
+        /// elevation like Unity's procedural sky (soft horizon, darker towards the zenith and nadir), drawn as
+        /// horizontal bands; with no head roll, rows of the screen are lines of equal elevation (nearly).
+        /// </summary>
         public void DrawSkybox(Renderer3D r)
         {
-            r.Begin(Camera, Viewport);
-            Horizon(r, UnitySkyTop, UnitySkyHorizon, UnityGroundHorizon, UnityGround);
+            var vp = Viewport;
+            r.Begin(Camera, vp);
+            const int bands = 24;
+            float focalPx = Camera.Focal * vp.H * 0.5f, cy = vp.Y + vp.H * 0.5f;
+            Vector4 ColourAt(float y)
+            {
+                float e = Camera.Pitch + MathF.Atan((cy - y) / focalPx);   // elevation of this screen row
+                if (e >= 0) return Vector4.Lerp(UnitySkyHorizon, UnitySkyTop, Smooth(e / 0.9f));
+                float g = Smooth(-e / 0.5f);
+                var ground = Vector4.Lerp(UnityGroundHorizon, UnityGround, g);
+                return Vector4.Lerp(UnitySkyHorizon, ground, Smooth(-e / 0.03f));   // soft horizon line
+            }
+            for (int i = 0; i < bands; i++)
+            {
+                float y0 = vp.Y + vp.H * i / bands, y1 = vp.Y + vp.H * (i + 1) / bands;
+                r.ScreenQuad(new Vector2(vp.X, y0), new Vector2(vp.X + vp.W, y1), ColourAt(y0), ColourAt(y1));
+            }
             r.End();
         }
+
+        static float Smooth(float t) { t = Math.Clamp(t, 0f, 1f); return t * t * (3f - 2f * t); }
 
         /// <summary>Sky gradient down to the horizon line (which moves with the pitch), ground gradient below it.</summary>
         void Horizon(Renderer3D r, Vector4 skyTop, Vector4 skyHorizon, Vector4 groundHorizon, Vector4 ground)

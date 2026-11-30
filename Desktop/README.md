@@ -79,7 +79,7 @@ then the file next to the binary, then `Assets/StreamingAssets/vr_command.json` 
 | Mouse | gaze (red marker; turns yellow on a QR) |
 | Left click, or `B` | double blink: run the gazed QR's action |
 | `V` / `H` | close the camera, back to the passthrough room (as in the VR app) |
-| `I` | around the camera panel: black, or a sky and ground like Unity's default skybox (Unity's `immersive` on/off; `--no-immersive` starts with the skybox). As in Unity, the passthrough room never shows behind a camera |
+| `I` | around the camera panel: black, or a sky and ground like Unity's default procedural skybox (Unity's `immersive` on/off; `--no-immersive` starts with the skybox). As in Unity, the passthrough room never shows behind a camera |
 | `Tab` | telemetry overlay on/off |
 | `T` `L` `Space` arrows `PgUp`/`PgDn` `Z`/`X` | drone: takeoff, land, hover, move, up/down, yaw (toggle in the Drone panel) |
 | `F11` / `F12` / `Ctrl+Q` | fullscreen / screenshot / quit |
@@ -169,7 +169,7 @@ user must be in the `video`, `render` and `input` groups (the default `pi` user 
 ## Testing
 
 ```bash
-dotnet test                                                   # shared Core, desktop logic, 3D, fake device (42 tests)
+dotnet test                                                   # shared Core, desktop logic, 3D, fake device (45 tests)
 dotnet run --project src/VrCommand.Desktop -- --smoke 30 --screenshot smoke.png              # passthrough room
 dotnet run --project src/VrCommand.Desktop -- --smoke 30 --camera qr_sheet                   # camera panel (ffmpeg)
 dotnet run --project src/VrCommand.Desktop -- --camera kpi5_kamera --exit-after 8 --screenshot live.png
@@ -193,8 +193,9 @@ exits 0/1.
   camera panel is drawn at about 47 frames/s with QR scans of about 20 ms, and a room scan takes about 45 ms.
   GPU drawing and the KMSDRM path have not been tried on the Pi yet.
 - The room is built for a handful of devices: with more, the start position moves back so the row still fits
-  in view, and codes get smaller (about 2.5 px per module with six). Codes seen from a steep side angle are
-  often not read; walk around to face them.
+  in view (also for a narrow window), and codes get smaller (about 2.5 px per module with six). If devices
+  arrive later (an IoT device announcing itself) the view moves back only if you have not moved yet; otherwise
+  a notice says to press `C`. Codes seen from a steep side angle are often not read; walk around to face them.
 - QR engine: ZXing only. The WeChat/OpenCV engine of the Unity app is not used, because its ARM64
   package pulls in GTK and a specific FFmpeg version. ZXing reads codes down to about 2 px per module
   with the zoom-around-gaze pass.

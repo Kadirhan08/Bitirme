@@ -186,7 +186,7 @@ kullanın.
   arayüzde de onaylayıp kontrol edebilirsiniz.
 - **Raspberry Pi USB kamera:** `Desktop/tools/pi-camera-stream.sh` webcam'i TCP 5000'den yayınlar; ayarlarda
   `kpi5_kamera` olarak kayıtlı. Ayrıntılar: [Desktop/README.md](Desktop/README.md#raspberry-pi-usb-camera).
-- **Testler:** `cd Desktop && dotnet test` (42 test). Ekransız uçtan uca kontrol:
+- **Testler:** `cd Desktop && dotnet test` (45 test). Ekransız uçtan uca kontrol:
   `dotnet run --project src/VrCommand.Desktop -- --smoke 30`
 
 ---
@@ -374,5 +374,5 @@ this is untested and the project's native plugins are Windows builds. Use the SD
   you can approve and control from either interface.
 - **Raspberry Pi USB camera:** `Desktop/tools/pi-camera-stream.sh` streams the webcam on TCP 5000; it is in the
   config as `kpi5_kamera`. Details: [Desktop/README.md](Desktop/README.md#raspberry-pi-usb-camera).
-- **Tests:** `cd Desktop && dotnet test` (42 tests). Headless end-to-end check:
+- **Tests:** `cd Desktop && dotnet test` (45 tests). Headless end-to-end check:
   `dotnet run --project src/VrCommand.Desktop -- --smoke 30`

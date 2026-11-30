@@ -47,12 +47,13 @@ namespace VrCommand.Desktop.Qr
         {
             if (scan != null && scanStamp != mergedStamp)
             {
-                // Seen "now" (when the result arrived), not when the scan started: a scan slower than ForgetAfter
-                // must not deliver codes that are already expired.
+                // Camera: seen at the scan's start, as in QrGazeSender. Room (ReplaceOnScan): seen when the result
+                // arrives, since a scan there is rare and a slow one must not deliver codes that are already expired.
+                double seen = ReplaceOnScan ? now : scanStamp;
                 mergedStamp = scanStamp;
-                freshSeen = now;
+                freshSeen = seen;
                 if (ReplaceOnScan) tracks.Clear();
-                foreach (var q in scan) tracks[q.Text] = new Track { Hit = q, LastSeen = now };
+                foreach (var q in scan) tracks[q.Text] = new Track { Hit = q, LastSeen = seen };
             }
             expired.Clear();
             foreach (var kv in tracks) if (now - kv.Value.LastSeen > ForgetAfter) expired.Add(kv.Key);

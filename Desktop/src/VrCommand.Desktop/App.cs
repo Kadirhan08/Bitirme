@@ -38,12 +38,14 @@ namespace VrCommand.Desktop
 
         // Passthrough room scanning: the rendered room is read back and scanned like a camera frame.
         byte[] roomLuma;
-        (Vector3 pos, float yaw, float pitch, float x, float y, float w, float h, int version, int gazeCell) roomScanKey;
-        double roomScanStamp = double.NaN;
-        // The view of the newest submitted room scan, and the stamp of the first scan of that view: until that
-        // scan is back, the tracked QR boxes belong to an older view (the head moved) and are not used.
-        (Vector3, float, float, float, float, float, float, int) roomScanViewKey;
-        double roomViewScanStamp = double.NaN;
+        // The room changes only when the view does (head pose, viewport, devices), so it is scanned once per view.
+        // roomScanView/GazeCell: what the newest scan attempt was of. roomScanStamp: that scan (NaN if it failed).
+        // roomViewScanStamp: the first scan of that view; until it is back, the tracked boxes belong to an older
+        // view (the head moved) and are not used (+inf after a failure: stale until a scan succeeds).
+        (Vector3, float, float, float, float, float, float, int) roomScanView;
+        int roomScanGazeCell = -1;
+        double roomScanStamp = double.NaN, roomViewScanStamp = double.NaN;
+        double roomRetryAt = double.PositiveInfinity;   // a failed scan is tried again a second later
         bool roomStale;
         bool roomScanRequested;
         FfmpegVideoSource lastSource;
@@ -184,7 +186,9 @@ namespace VrCommand.Desktop
                 {
                     lastSource = cams.Source;
                     video.Clear(); tracker.Clear();
-                    modeSince = now; roomScanStamp = roomViewScanStamp = double.NaN; roomScanKey = default; roomScanViewKey = default;
+                    modeSince = now;
+                    roomScanView = default; roomScanGazeCell = -1;
+                    roomScanStamp = roomViewScanStamp = double.NaN; roomRetryAt = double.PositiveInfinity;
                     activity = true;
                 }
                 if (video.Update(cams.Source)) activity = true;
@@ -192,22 +196,31 @@ namespace VrCommand.Desktop
                 UpdateGaze();
                 bool room = cams.ShowingRoom;
                 scanner.TileEvery = room ? 1 : 3;
+                double failed = scanner.LastFailedStamp;
                 if (room)
                 {
-                    // The room only changes when the viewer moves (or the devices change): scan once per view,
-                    // and keep that scan's QR codes alive while the view stays the same.
-                    var key = RoomKey();
-                    if (key == roomScanKey && scanner.LastStamp == roomScanStamp) tracker.KeepAlive(now);
-                    roomScanRequested = key != roomScanKey && scanner.Ready(now);
+                    var view = RoomViewKey();
+                    if (now >= roomRetryAt) { roomRetryAt = double.PositiveInfinity; roomScanView = default; }
+                    if (failed == roomScanStamp)   // the scan of this view threw: no result, try again in a second
+                    {
+                        if (roomViewScanStamp == roomScanStamp) roomViewScanStamp = double.PositiveInfinity;
+                        roomScanStamp = double.NaN;
+                        roomRetryAt = now + 1.0;
+                    }
+                    // The view has not changed since a scan that came back: its codes are still exactly there.
+                    if (view == roomScanView && scanner.LastStamp == roomScanStamp) tracker.KeepAlive(now);
+                    int cell = RoomGazeCell();
+                    roomScanRequested = scanner.Ready(now) && (view != roomScanView || (cell >= 0 && cell != roomScanGazeCell));
+                    roomStale = view != roomScanView || !(scanner.LastStamp >= roomViewScanStamp);
                 }
-                else scanner.Update(now, video.Frame, gazePx);
-                roomStale = room && (RoomViewKey() != roomScanViewKey || !(scanner.LastStamp >= roomViewScanStamp));
+                else { scanner.Update(now, video.Frame, gazePx); roomStale = false; }
                 double stamp = scanner.LastStamp;
                 if (stamp != lastScanStamp) { lastScanStamp = stamp; activity = true; }
                 tracker.ReplaceOnScan = room;   // a room scan is exact: what it did not find is not in view
                 // While the room picture is out of date the boxes are in the wrong place: no new gaze match (a held
-                // QR stays selectable, as during a blink).
-                tracker.Update(now, stamp >= modeSince ? scanner.LastHits : null, stamp, roomStale ? null : gazePx);
+                // QR stays selectable, as during a blink). A failed scan delivers nothing.
+                var hits = stamp >= modeSince && stamp != failed ? scanner.LastHits : null;
+                tracker.Update(now, hits, stamp, roomStale ? null : gazePx);
                 if (tracker.Gazed != lastGazed) { lastGazed = tracker.Gazed; activity = true; }
 
                 if (activity) busyFrames = 3;   // ImGui needs a couple of frames to settle hover/animation state
@@ -259,17 +272,25 @@ namespace VrCommand.Desktop
         }
 
         /// <summary>
-        /// What the room scan depends on: the view, the devices, and — while the gaze is not on a found QR — the
-        /// area the gaze is in, because the scanner's zoom-around-gaze pass can read a code too small for the
-        /// full-frame pass (a device far away).
+        /// The area (96 px cells) the gaze is in while it is not on a code the scanner found, else -1. Moving the
+        /// gaze to a new area rescans the same view, because the scanner's zoom-around-gaze pass can read a code
+        /// too small for the full-frame pass (a device far away). Uses the scanner's latest result directly, so a
+        /// result that has just arrived counts (no second, identical scan after the head stops).
         /// </summary>
-        (Vector3, float, float, float, float, float, float, int, int) RoomKey()
+        int RoomGazeCell()
         {
-            var c = world.Camera; var vp = world.Viewport;
-            int gazeCell = gazePx.HasValue && tracker.Gazed == null ? (int)(gazePx.Value.X / 96) * 4096 + (int)(gazePx.Value.Y / 96) : -1;
-            return (c.Position, c.Yaw, c.Pitch, vp.X, vp.Y, vp.W, vp.H, world.Version, gazeCell);
+            if (!gazePx.HasValue) return -1;
+            var g = gazePx.Value;
+            if (scanner.LastStamp >= modeSince)
+                foreach (var q in scanner.LastHits)
+                {
+                    float pad = q.Size * tracker.BoxMargin;
+                    if (g.X >= q.Min.X - pad && g.X <= q.Max.X + pad && g.Y >= q.Min.Y - pad && g.Y <= q.Max.Y + pad) return -1;
+                }
+            return (int)(g.X / 96) * 4096 + (int)(g.Y / 96);
         }
 
+        /// <summary>What the room picture depends on: head pose, viewport, devices.</summary>
         (Vector3, float, float, float, float, float, float, int) RoomViewKey()
         {
             var c = world.Camera; var vp = world.Viewport;
@@ -289,12 +310,17 @@ namespace VrCommand.Desktop
             foreach (var o in AppConfig.Data.objects) Add(o.qr, o.DisplayName);
             if (iot.Hub != null) foreach (var d in iot.Hub.GetDevices()) Add(d.Qr, d.DisplayName);
             Add(DemoSources.UnregisteredQr, "");
-            world.SetQrCodes(roomQrs);
+            int before = world.Version;
+            world.SetQrCodes(roomQrs);   // moves the viewer to the new start position if they had not moved yet
+            if (world.Version != before && before != 0 && !world.Camera.AtHome)
+                Toasts.Show("Masadaki cihazlar değişti · C: başa dön (hepsini görmek için)", Colors.Cyan);
         }
 
         /// <summary>Reads the freshly drawn room back (before the UI is drawn over it) and starts a QR scan of it.</summary>
         void ScanRoom()
         {
+            var view = RoomViewKey();
+            int cell = RoomGazeCell();
             var vp = world.Viewport;
             var rect = new SDL_Rect { x = (int)vp.X, y = (int)vp.Y, w = (int)vp.W, h = (int)vp.H };
             var surf = SDL_RenderReadPixels(renderer, &rect);
@@ -302,9 +328,13 @@ namespace VrCommand.Desktop
             if (surf != null) SDL_DestroySurface(surf);
             if (rgb == null)
             {
-                // Do not retry this view every frame: the next attempt comes when the view changes.
+                // Not every frame: again a second later (or when the view changes). Until a scan succeeds the
+                // old boxes are stale and, with no KeepAlive, expire.
                 Log.Warn("[QR] oda görüntüsü okunamadı: " + SDL_GetError());
-                roomScanKey = RoomKey();
+                if (view != roomScanView) roomViewScanStamp = double.PositiveInfinity;
+                roomScanView = view; roomScanGazeCell = cell;
+                roomScanStamp = double.NaN;
+                roomRetryAt = AppClock.Now + 1.0;
                 return;
             }
             int w = rgb->w, h = rgb->h, pitch = rgb->pitch;
@@ -321,10 +351,10 @@ namespace VrCommand.Desktop
                 }
             }
             SDL_DestroySurface(rgb);
-            roomScanKey = RoomKey();
-            roomScanStamp = scanner.Submit(roomLuma, w, h, AppClock.Now, gazePx);
-            var viewKey = RoomViewKey();
-            if (viewKey != roomScanViewKey) { roomScanViewKey = viewKey; roomViewScanStamp = roomScanStamp; }
+            double stamp = scanner.Submit(roomLuma, w, h, AppClock.Now, gazePx);
+            if (view != roomScanView || !double.IsFinite(roomViewScanStamp)) roomViewScanStamp = stamp;
+            roomScanView = view; roomScanGazeCell = cell;
+            roomScanStamp = stamp;
         }
 
         /// <summary>
@@ -419,7 +449,8 @@ namespace VrCommand.Desktop
             double now = AppClock.Now;
             flashUntil = now + 0.25;
             busyFrames = 3;
-            string qr = tracker.Select(now, gazePx, out bool snapped);
+            // Stale room boxes are not where the codes are now: only a held QR can be selected then.
+            string qr = tracker.Select(now, roomStale ? null : gazePx, out bool snapped);
             if (qr == null)
             {
                 Log.Info("[QR] çift kırpma (tık) var ama bakılan QR yok");
@@ -672,13 +703,16 @@ namespace VrCommand.Desktop
                         // Gaze off the picture (onto the menu bar): codes expiring would otherwise change the gaze and
                         // trigger a rescan, hiding a broken KeepAlive.
                         PushMouse(SDL_EventType.SDL_EVENT_MOUSE_MOTION, new Vector2(4, 4));
-                        smokePhase = 12; smokeT = now;
+                        smokePhase = 12; smokeT = now; smokeScans = scanner.ScanCount;
                     }
                     else if (now - smokeT > 5) { SmokeFinish(false, "yürüdükten sonra oda yeniden taranmadı"); return; }
                     break;
                 case 12:  // stand still for longer than the tracker forgets unseen codes: the room's codes must stay
-                    if (now - smokeT < tracker.ForgetAfter + 0.5) { busyFrames = Math.Max(busyFrames, 1); break; }
-                    if (!tracker.TryGet(smokeTarget, out _)) { SmokeFinish(false, "dururken QR kayboldu (KeepAlive)"); return; }
+                    // Timed from the last scan result (moving the gaze triggers one), so a slow scan cannot hide it.
+                    if (scanner.ScanCount != smokeScans) { smokeScans = scanner.ScanCount; smokeT = now; }
+                    if (scanner.Busy || now - smokeT < tracker.ForgetAfter + 0.5) { busyFrames = Math.Max(busyFrames, 1); break; }
+                    if (!tracker.TryGet(smokeTarget, out var still)) { SmokeFinish(false, "dururken QR kayboldu (KeepAlive)"); return; }
+                    if (Picture.ImageToWindow(still.Center, out var back)) PushMouse(SDL_EventType.SDL_EVENT_MOUSE_MOTION, back);   // gaze marker in the screenshot
                     smokePhase = 20; smokeT = now;
                     break;
                 case 20:  // open the panels for the screenshot
@@ -697,21 +731,25 @@ namespace VrCommand.Desktop
         }
 
         /// <summary>
-        /// The QR to look at: in the room, the configured non-camera object nearest the view centre (a camera's QR
-        /// would switch to that camera); otherwise the first configured object.
+        /// The QR to look at: a configured non-camera object (a camera's QR would switch to that camera, possibly a
+        /// live device): in the room the one nearest the view centre, otherwise the first. Else the unregistered sample.
         /// </summary>
         string SmokeTarget()
         {
+            static bool IsCamera(ObjectEntry o) => string.Equals(o.type, "camera", StringComparison.OrdinalIgnoreCase);
             var objects = AppConfig.Data.objects;
-            if (objects.Length == 0) return DemoSources.UnregisteredQr;
-            if (!cams.ShowingRoom) return objects[0].qr;
-            string best = objects[0].qr;
+            if (!cams.ShowingRoom)
+            {
+                foreach (var o in objects) if (!IsCamera(o) && !string.IsNullOrWhiteSpace(o.qr)) return o.qr;
+                return DemoSources.UnregisteredQr;
+            }
+            string best = DemoSources.UnregisteredQr;
             float bestD = float.MaxValue;
             var vp = world.Viewport;
             var centre = new Vector2(vp.X + vp.W * 0.5f, vp.Y + vp.H * 0.5f);
             foreach (var o in objects)
             {
-                if (string.Equals(o.type, "camera", StringComparison.OrdinalIgnoreCase)) continue;
+                if (IsCamera(o)) continue;
                 var d = world.Devices.Find(x => x.Qr == o.qr);
                 if (d == null || !world.ProjectQr(d, out var a, out _, out var c, out _)) continue;
                 float dist = Vector2.Distance((a + c) * 0.5f, centre);
@@ -728,7 +766,9 @@ namespace VrCommand.Desktop
             var d = world.Devices.Find(x => x.Qr == smokeTarget);
             if (d == null || !world.ProjectQr(d, out var tl, out var tr, out var br, out var bl)) { why = "hedef cihaz görünmüyor"; return false; }
             var drawn = (tl + tr + br + bl) * 0.25f;
-            float tolerance = 0.2f * Vector2.Distance(tl, tr);
+            // Tight enough to catch a missing viewport offset (the menu bar, ~23 px); a correct mapping is within ~7 px
+            // (ZXing reports finder-pattern centres, not the code's centre).
+            float tolerance = Math.Max(8f, 0.08f * Vector2.Distance(tl, tr));
             if (Vector2.Distance(found, drawn) <= tolerance) return true;
             why = $"QR'ın bulunduğu yer {found}, çizildiği yer {drawn}: oda görüntüsü yanlış okunuyor";
             return false;

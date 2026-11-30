@@ -21,6 +21,8 @@ namespace VrCommand.Desktop.Scene
         /// <summary>Where <see cref="Reset"/> (the C key) puts the viewer; the room moves it back when the table grows.</summary>
         public Vector3 Home = StartPosition;
         public float HomePitch = StartPitch;
+        /// <summary>Still exactly where <see cref="Reset"/> put it (the user has not moved or looked around).</summary>
+        public bool AtHome => Position == Home && Yaw == 0f && Pitch == HomePitch;
         public float FovY = 60f * MathF.PI / 180f;
         public float Near = 0.05f;
 

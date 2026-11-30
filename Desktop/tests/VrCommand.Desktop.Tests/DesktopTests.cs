@@ -96,17 +96,21 @@ namespace VrCommand.Desktop.Tests
         }
 
         [Fact]
-        public void SlowScanDeliversLiveCodes()
+        public void SlowRoomScanDeliversLiveCodesCameraKeepsUnitysTiming()
         {
-            var t = new QrTracker { ForgetAfter = 1.5f };
-            t.Update(2.0, new[] { Hit("a", 0, 0) }, 0.0, null);              // a scan started at 0 arrives at 2 s
-            Assert.Equal(1, t.Count);
+            var room = new QrTracker { ForgetAfter = 1.5f, ReplaceOnScan = true };
+            room.Update(2.0, new[] { Hit("a", 0, 0) }, 0.0, null);           // a scan started at 0 arrives at 2 s
+            Assert.Equal(1, room.Count);
+            var cam = new QrTracker { ForgetAfter = 1.5f };
+            cam.Update(1.0, new[] { Hit("a", 0, 0) }, 0.0, null);
+            cam.Update(1.6, null, 0.0, null);                                 // QrGazeSender: aged from the scan's start
+            Assert.Equal(0, cam.Count);
         }
 
         [Fact]
         public void KeepAliveKeepsOnlyTheLatestScansCodes()
         {
-            var t = new QrTracker { ForgetAfter = 1.5f };
+            var t = new QrTracker { ForgetAfter = 1.5f, ReplaceOnScan = false };
             t.Update(0, new[] { Hit("old", 0, 0) }, 0, null);
             t.Update(1.0, new[] { Hit("new", 300, 0) }, 1.0, null);
             for (double now = 1.2; now < 5; now += 0.2) { t.KeepAlive(now); t.Update(now, null, 1.0, null); }
@@ -131,6 +135,16 @@ namespace VrCommand.Desktop.Tests
 
     public class HeadsetViewTests
     {
+        [Fact]
+        public void NoImmersiveOptionParses()
+        {
+            Assert.True(Options.Parse(new[] { "--no-immersive" }, out var err).NoImmersive);
+            Assert.Null(err);
+            Assert.False(Options.Parse(new string[0], out _).NoImmersive);
+            Options.Parse(new[] { "--view", "2d" }, out err);
+            Assert.NotNull(err);                                              // removed option
+        }
+
         [Fact]
         public void PassthroughRoomIsTheDefaultAndClosingACameraReturnsToIt()
         {
