@@ -1,29 +1,29 @@
 # ViveProEye_OculomotorLab
 
-Unity project for an **HTC Vive Pro Eye**. You look at something and blink to select it. The same scene can show the headset camera, open a network camera, send a command for a QR code, fly an ArduPilot vehicle over MAVLink, and approve IoT devices that announce themselves on UDP.
+Unity **2022.3.32f1** project. The player product name is `ViveProEye_OculomotorLab` (company `MattBarb`, bundle `1.1`). The project name stored in Player Settings is `HTC_ViveProEye_Master`. Eye tracking goes through the HTC SRanipal scripts under `Assets/ViveSR/`.
 
-The Player Settings name is `ViveProEye_OculomotorLab` (company `MattBarb`, bundle version `1.1`). The editor version pinned in `ProjectSettings/ProjectVersion.txt` is **Unity 2022.3.32f1**.
+On `Assets/Scenes/MainScene.unity` you look at a HUD button or a QR code and blink twice to select it. The same scene shows the headset camera, can switch to a network camera decoded by FFmpeg, sends a UDP command or opens an IoT panel for a QR code, and talks MAVLink to a vehicle using ArduCopter mode numbers. Three other scenes under `Assets/Ocular Detect Test/` run a timed sphere task and write eye samples to a text file.
 
-In-app labels, logs, and most code comments are Turkish.
+In-app labels, toasts, and most comments are Turkish.
 
-## What you can do from the main scene
+`MainScene` saves a few values that differ from the C# field initializers. The other pages use the **scene** values for anything Play mode actually runs, and they name the initializer when it differs. `vr_command.json` does not override those Inspector fields unless the page says it does.
 
-`Assets/Scenes/MainScene.unity` is the scene to open. It wires the pieces below together. Three more scenes under `Assets/Ocular Detect Test/` run timed eye-movement tasks and write eye samples to text files.
+## What the main scene does
 
 | Piece | What it does |
 |---|---|
-| Gaze and blink | SRanipal eye data. A double blink selects the HUD button or QR code you are looking at. |
-| Headset view | SteamVR tracked camera (or a webcam) as passthrough, with an optional fisheye dome. |
-| Network cameras | FFmpeg decodes a configured URL onto a head-locked panel. |
-| QR actions | A QR code maps to a UDP command, a camera switch, or an IoT device panel. |
-| Drone | MAVLink link to ArduPilot, with a gaze menu and Editor keyboard commands. |
-| IoT hub | HMAC-signed UDP. A new device stays unused until someone accepts it in the HUD. |
+| Gaze and blink | SRanipal v2 openness and gaze rays. A double blink selects the HUD button or the QR code under the gaze point. |
+| Headset picture | SteamVR tracked camera by default. If that camera fails to start, the feed looks for a webcam whose name contains `Vive`. `F` toggles a fisheye dome. |
+| Network cameras | FFmpeg decodes a URL from `vr_command.json` onto a head-locked panel. |
+| QR actions | The code's text maps to a UDP payload, a camera id, or an IoT device panel. |
+| Drone | MAVLink link. Gaze menu plus, in the Editor only, keyboard commands. |
+| IoT hub | HMAC-signed UDP. A new device stays pending until **Kabul et** or **Reddet**. |
 
-Without eye data, the mouse can stand in for gaze on the HUD buttons, and a left click selects the button. QR selection uses the eye tracker. See [Getting started](getting-started.md).
+With no eye data, the mouse aims at HUD buttons and a left click selects the button under the cursor, after the same dwell time as a blink. That click does not select QR codes. See [Getting started](getting-started.md).
 
 ## Read next
 
-- [Repository layout](repository-layout.md) — folders, shared code, what Git LFS stores.
-- [Getting started](getting-started.md) — clone, open, Play, keys, player builds.
-- [Configuration](configuration.md) — `Assets/StreamingAssets/vr_command.json`.
-- [Systems](systems.md) — how gaze, cameras, QR, the vehicle link, and the IoT hub fit together.
+- [Repository layout](repository-layout.md) — folders, which scripts are on which objects, Git LFS.
+- [Getting started](getting-started.md) — clone, open, Play, keys, eye-test scenes, player build.
+- [Configuration](configuration.md) — `Assets/StreamingAssets/vr_command.json`, and which timings that file does not change.
+- [Systems](systems.md) — gaze, cameras, QR, MAVLink, and the IoT framing.

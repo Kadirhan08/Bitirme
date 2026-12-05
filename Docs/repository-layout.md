@@ -1,85 +1,140 @@
 # Repository layout
 
-The repository is a Unity project. Unity generates `Library/`, `Temp/`, `Logs/`, `UserSettings/`, `.csproj`, and `.sln` locally. Those paths are listed in `.gitignore` and are not part of the tree.
+This is a Unity project. Unity writes `Library/`, `Temp/`, `Logs/`, `UserSettings/`, `obj/`, `.csproj`, and `.sln` on the machine that opens it. Those paths are in `.gitignore`.
 
 ```
-Assets/Scenes/MainScene.unity          Main scene (gaze, cameras, drone, QR)
-Assets/Ocular Detect Test/             Saccades, smooth pursuit, and vergence scenes
-Assets/Scripts/                        Application scripts
-Assets/StreamingAssets/                vr_command.json and the WeChat QR models
-Assets/ViveSR/                         HTC SRanipal eye-tracking scripts and DLLs
-Assets/Plugins/                        OpenCvSharp, ZXing, OpenVR (Windows x64)
-Assets/XR/                             OpenXR loader and package settings
-Assets/Images/                         blob.png
-Assets/Materials/                      SphereMat.mat
-Packages/manifest.json                 Unity package dependencies
-ProjectSettings/                       Editor version, player, input, build settings
+Assets/Scenes/MainScene.unity       Gaze, cameras, QR, drone, IoT
+Assets/Ocular Detect Test/          Three timed eye-task scenes and their scripts
+Assets/Scripts/                     Application C#
+Assets/StreamingAssets/             vr_command.json and the WeChat QR models
+Assets/ViveSR/                      HTC SRanipal eye scripts and Windows DLLs
+Assets/Plugins/                     OpenCvSharp, ZXing, OpenVR (Windows x64)
+Assets/XR/                          OpenXR loader and feature settings
+Assets/Images/blob.png              Sprite used by the PixelPanel images in MainScene
+Assets/Materials/SphereMat.mat      Material asset
+Packages/manifest.json              Package versions
+ProjectSettings/                    Editor version, player, input, build scenes
 ```
 
-## Scripts
+There is no root `README` on this branch, and there is no desktop or SDL project in this tree.
 
-`Assets/Scripts/` is the application. Vendor code lives beside it and should be treated as a dependency.
+## Application scripts
 
-| Path | Role |
+`Assets/Scripts/` is the code to change. `Assets/ViveSR/` and `Assets/Scripts/ThirdParty/OpenVR/` are vendor code.
+
+| File | Role |
 |---|---|
-| `FaceTracking.cs`, `InputManager.cs`, `BlinkDetector.cs`, `FollowAtGaze.cs` | SRanipal samples, blink classification, Editor keys, gaze-contingent markers |
-| `Gaze/` | Head-locked HUD, gaze buttons, selection |
-| `GazeOnCameraFeed.cs`, `FisheyeLens.cs`, `SteamVrTrackedCamera.cs` | Passthrough and remote picture, fisheye dome |
-| `Cameras/` | Camera HUD and the FFmpeg decode process |
-| `QrGazeSender.cs`, `WeChatQr.cs`, `Objects/ObjectCommandSender.cs` | QR scan and the action for a code |
-| `Vehicle/` | MAVLink link, intent checks, drone HUD. Core types are in the `VrCommand.Vehicle` namespace |
-| `Iot/` | UDP hub, HMAC framing, mDNS, IoT HUD. Core types are in the `VrCommand.Iot` namespace |
 | `AppConfig.cs` | Loads `vr_command.json` |
-| `ThirdParty/OpenVR/` | OpenVR C# bindings used by the tracked camera |
+| `InputManager.cs` | Keys `S`, `E`, `C` for the eye log and calibration |
+| `FaceTracking.cs` | SRanipal v2 samples, world rays, 5-sample smoothing, text log |
+| `BlinkDetector.cs` | Classifies double, deliberate, and long blinks from openness |
+| `FollowAtGaze.cs` | Optional gaze-contingent transform. `MainScene` leaves it on `None` |
+| `Gaze/HeadHud.cs` | Head-locked root, `GazeButton` factory, `HudMenu` |
+| `Gaze/GazeButton.cs` | World-space button, dwell bar, click event |
+| `Gaze/GazeSelector.cs` | Raycast selection and the mouse fallback |
+| `GazeOnCameraFeed.cs` | Headset or network picture, fisheye dome, gaze marker |
+| `FisheyeLens.cs` | Dome mesh for a distorted SteamVR frame |
+| `SteamVrTrackedCamera.cs` | OpenVR tracked-camera frames |
+| `Cameras/IVideoSource.cs` | Texture, size, and `CopyTopDown` for a picture source |
+| `Cameras/FfmpegVideoSource.cs` | Spawns FFmpeg and reads raw RGBA |
+| `Cameras/CameraMenu.cs` | **Kameralar** button and the camera list |
+| `QrGazeSender.cs` | Scans the picture and runs the gazed code's action |
+| `WeChatQr.cs` | OpenCV WeChat QR detector, compiled when `OPENCVSHARP` is set |
+| `Objects/ObjectCommandSender.cs` | `udp`, `camera`, and `iot` actions |
+| `Vehicle/VehicleLinkBehaviour.cs` | Starts the link, applies intents, Editor keyboard |
+| `Vehicle/DroneMenu.cs` | **Drone** button, command grid, telemetry text |
+| `Vehicle/Core/VehicleLink.cs` | MAVLink heartbeat, telemetry, commands |
+| `Vehicle/Core/VehicleIntents.cs` | Word list, safety checks, takeoff sequence |
+| `Vehicle/Core/Mavlink.cs` | Message ids, CRC, ArduCopter mode names |
+| `Vehicle/Core/MavTransport.cs` | `tcp`, `udp`, `udpin`, `udpout` |
+| `Vehicle/Core/MavCrcTable.cs` | MAVLink CRC extra bytes |
+| `Vehicle/Core/UdpIntentSource.cs` | External intent datagrams |
+| `Iot/IotHubBehaviour.cs` | Creates the hub after scene load when IoT is enabled |
+| `Iot/IotMenu.cs` | **IoT** button, approval, device controls |
+| `Iot/Core/IotHub.cs` | UDP hub, approval file, command retry |
+| `Iot/Core/IotProtocol.cs` | `VRC1` framing, HMAC, command schema |
+| `Iot/Core/MdnsResponder.cs` | Answers `<hubName>.local` |
+| `Iot/Core/MiniJson.cs` | JSON used by the hub (not `JsonUtility`) |
+| `ThirdParty/OpenVR/openvr_api.cs` | OpenVR C# bindings used by the tracked camera |
 
-`Assets/Ocular Detect Test/Scripts/` holds `SaccadesTask`, `SmoothPursuitsTask`, and `VergenceTask`. Those scripts are not on `MainScene`.
+Namespaces: vehicle core is `VrCommand.Vehicle`, IoT core is `VrCommand.Iot`. The MonoBehaviours are in the global namespace.
 
-`Assets/ViveSR/Scripts/` is the SRanipal eye framework (`ViveSR.anipal.Eye`). `FaceTracking` and the ocular tasks call it.
+`Assets/Ocular Detect Test/Scripts/` has `SaccadesTask.cs`, `SmoothPursuitsTask.cs`, and `VergenceTask.cs`. They are not on `MainScene`.
+
+`Assets/ViveSR/Scripts/Eye/` is the SRanipal framework (`ViveSR.anipal.Eye`), including `SRanipal_Eye_Framework` and `SRanipal_Eye_v2`. `FaceTracking` and the three task scripts call it.
 
 ## What `MainScene` contains
 
-The scene objects that carry application scripts are:
+Objects that carry application or SRanipal scripts:
 
-| Object | Scripts |
+| Object | Scripts saved on it |
 |---|---|
 | System Manager | `InputManager` |
-| Kamera | `GazeOnCameraFeed`, `BlinkDetector`, `QrGazeSender`, `GazeSelector`, `CameraMenu`, `VehicleLinkBehaviour`, `DroneMenu` |
-| Face Tracking | `FaceTracking` |
-| Gaze Visualizer Left Eye, Gaze Visualizer Right Eye | `FollowAtGaze` |
+| Kamera | `GazeOnCameraFeed`, `BlinkDetector`, `QrGazeSender`, `HeadHud`, `GazeSelector`, `CameraMenu`, `VehicleLinkBehaviour`, `DroneMenu` |
+| Face Tracking | `SRanipal_Eye_Framework`, `FaceTracking` |
 
-The hierarchy also has `XR Rig`, `XR Head`, `XR Left Eye`, `XR Right Eye`, and `Environment`. `FaceTracking` looks up the head and eye objects by those names.
+`HeadHud` is on **Kamera** (`distance` 1.3). The menus call `HeadHud.Ensure()`, which uses this instance. It creates a `HeadHud` object only when none is in the scene.
 
-`IotHubBehaviour` and `IotMenu` are not saved in the scene. After the scene loads, `IotHubBehaviour` creates an `IoT` object when `CameraMenu` is present and `iot.enabled` is true, and it adds `IotMenu` if one is missing. `HeadHud` is created at runtime by the menus.
+**Face Tracking** saves `EnableEye` on, `EnableEyeDataCallback` on, and `EnableEyeVersion` = version 2 (the enum value `1`). That is the component whose `Start` calls `SRanipal_API.Initial` for eye v2.
+
+`Gaze Visualizer Left Eye` is a child of `XR Left Eye`. `Gaze Visualizer Right Eye` is a child of `XR Right Eye`. Each has `FollowAtGaze` with `gazeMode` = `None`, so `Update` does not move them. The script can follow an eye if that enum is changed to `LeftEye` or `RightEye`. The scene also contains `CanvasLeftGaze`, `CanvasRightGaze`, and `PixelPanel` image objects. The PixelPanel images use `Assets/Images/blob.png` as their sprite. No application script looks those objects up by name.
+
+The hierarchy also has `XR Rig`, `XR Head`, `XR Left Eye`, `XR Right Eye`, `Environment`, and `Directional Light`. `FaceTracking.SetNodes` finds `XR Head`, `XR Left Eye`, and `XR Right Eye` with `GameObject.Find`.
+
+`IotHubBehaviour` and `IotMenu` are not in the scene file. After load, `IotHubBehaviour.Bootstrap` creates a GameObject named `IoT` when a `CameraMenu` exists and `iot.enabled` is true, then adds `IotMenu` if one is missing. If `iot.enabled` is false it logs `[IoT] kapalı` and creates nothing.
+
+## Eye-test scenes
+
+Each file under `Assets/Ocular Detect Test/` has a `Task Manager` with `SRanipal_Eye_Framework` (eye enabled, data callback enabled, version 2) and the matching task script, plus a `Camera`, a `Sphere`, and a `Directional Light`.
+
+| Scene | Task script |
+|---|---|
+| `Saccades_Task.unity` | `SaccadesTask` |
+| `SmoothPursuits_Task.unity` | `SmoothPursuitsTask` |
+| `Vergence_Task.unity` | `VergenceTask` |
+
+`ProjectSettings/EditorBuildSettings.asset` has `m_Scenes: []`. None of these scenes, including `MainScene`, is in the player build list.
 
 ## Packages and XR
 
-`Packages/manifest.json` includes:
+From `Packages/manifest.json`:
 
-- `com.unity.xr.openxr` 1.10.0
-- `com.unity.xr.management` 4.5.3
-- `com.unity.textmeshpro` 3.0.6
-- `com.unity.ugui` 1.0.0
-- `com.unity.timeline` 1.7.6
-- `com.unity.visualscripting` 1.9.4
-- the usual built-in modules
+| Package | Version |
+|---|---|
+| `com.unity.xr.openxr` | 1.10.0 |
+| `com.unity.xr.management` | 4.5.3 |
+| `com.unity.textmeshpro` | 3.0.6 |
+| `com.unity.ugui` | 1.0.0 |
+| `com.unity.timeline` | 1.7.6 |
+| `com.unity.visualscripting` | 1.9.4 |
 
-Standalone XR settings load `Assets/XR/Loaders/OpenXRLoader.asset` when the player starts. In `Assets/XR/Settings/OpenXR Package Settings.asset`, the Standalone features **Eye Gaze Interaction Profile** and **HTC Vive Controller Profile** are enabled. Gaze rays in this project are read through SRanipal (`FaceTracking`), not through the OpenXR eye-gaze feature.
+The rest of the manifest is Unity's built-in modules. `com.unity.inputsystem` is not listed.
 
-`ProjectSettings/ProjectSettings.asset` sets `scriptingDefineSymbols` for Standalone to `OPENCVSHARP`, which is what compiles the WeChat QR reader. `activeInputHandler` is `2` (the old Input Manager and the new Input System both active). The application scripts use `UnityEngine.Input`.
+`Assets/XR/XRGeneralSettingsPerBuildTarget.asset` has one Standalone entry. Its loader list is `Assets/XR/Loaders/OpenXRLoader.asset`, and `m_InitManagerOnStart` is on. In `Assets/XR/Settings/OpenXR Package Settings.asset` the Standalone features with `m_enabled: 1` are **Eye Gaze Interaction Profile** and **HTC Vive Controller Profile**. Application scripts read gaze with SRanipal (`FaceTracking` calls `SRanipal_Eye_v2.GetGazeRay`). They do not call the OpenXR eye-gaze API.
 
-`ProjectSettings/EditorBuildSettings.asset` has an empty scene list (`m_Scenes: []`).
+`ProjectSettings/ProjectSettings.asset` sets Standalone scripting define symbols to `OPENCVSHARP`. `activeInputHandler` is `2`. In Unity 2022 that value is Both. The scripts in this repo read keys with `UnityEngine.Input`.
+
+## StreamingAssets
+
+| Path | Role |
+|---|---|
+| `vr_command.json` | Cameras, vehicle, QR objects, IoT hub. See [Configuration](configuration.md). |
+| `wechat_qrcode/detect.prototxt` | WeChat detector network |
+| `wechat_qrcode/detect.caffemodel` | WeChat detector weights (Git LFS) |
+| `wechat_qrcode/sr.prototxt` | Super-resolution network |
+| `wechat_qrcode/sr.caffemodel` | Super-resolution weights (Git LFS) |
+
+`iot_devices.json` is not committed. The hub writes it at runtime next to `vr_command.json` when `devicesFile` is the sample relative path.
 
 ## Native plugins and Git LFS
 
-`.gitattributes` stores these types in Git LFS: `dll`, `so`, `bundle`, `caffemodel`, images (`png`, `jpg`, `jpeg`, `tga`, `psd`, `exr`), `fbx`, audio, `mp4`, and `zip`.
+`.gitattributes` marks these as Git LFS: `dll`, `so`, `bundle`, `caffemodel`, `png`, `jpg`, `jpeg`, `tga`, `psd`, `exr`, `fbx`, `wav`, `mp3`, `mp4`, `zip`.
 
-The native libraries checked in are Windows x64 DLLs:
+Windows x64 binaries in the tree:
 
 - `Assets/ViveSR/Plugins/` — `SRanipal.dll`, `ViveSR_Client.dll`, `SRWorks_Log.dll`, `libHTC_License.dll`, `nanomsg.dll`
-- `Assets/Plugins/x86_64/` — `OpenCvSharpExtern.dll`, `openvr_api.dll`
-- `Assets/Plugins/OpenCvSharp/` — `OpenCvSharp.dll`
+- `Assets/Plugins/x86_64/` — `OpenCvSharpExtern.dll`, `openvr_api.dll` (plus `openvr_LICENSE.txt`)
+- `Assets/Plugins/OpenCvSharp/` — `OpenCvSharp.dll` and `System.Runtime.CompilerServices.Unsafe.dll`
 - `Assets/Plugins/zxing.unity.dll`
 
-There are no matching `.so` binaries in the tree. The QR model weights are `Assets/StreamingAssets/wechat_qrcode/*.caffemodel` and are also LFS objects.
-
-Clone with Git LFS installed. A GitHub ZIP download, or a clone without LFS, leaves those files as pointer text. Unity then fails to load the plugins and the QR models.
+There are no `.so` files in the tree. A clone without Git LFS, or a GitHub ZIP of the repo, leaves LFS objects as pointer text that starts with `version https://git-lfs.github.com/spec/v1`. Unity then cannot load those DLLs or the `.caffemodel` files.

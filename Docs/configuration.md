@@ -1,92 +1,169 @@
 # Configuration
 
-`AppConfig` reads `Assets/StreamingAssets/vr_command.json` the first time `AppConfig.Data` is used. The path is `Application.streamingAssetsPath` plus `vr_command.json`. A missing file or a JSON error is stored in `AppConfig.LoadError`, logged as a warning, and the in-memory defaults are used. `CameraMenu` shows that warning as a toast.
+`AppConfig` reads `Application.streamingAssetsPath` + `vr_command.json` the first time something touches `AppConfig.Data`. In the Editor that folder is `Assets/StreamingAssets/`. A missing file sets `LoadError` to `<path> yok, varsayılanlar kullanılıyor`. A parse exception sets `LoadError` to `vr_command.json okunamadı (…)`, and the in-memory defaults are used. Either warning is logged with the `[AppConfig]` prefix, and `CameraMenu` shows it as a yellow toast.
 
-Unity's `JsonUtility` parses the file, so names must match the C# fields and unknown fields are ignored. Arrays that fail to parse are replaced with empty arrays.
+`JsonUtility.FromJson` parses the file. Field names must match the C# fields. Unknown JSON fields are ignored. After a successful parse, a null `cameras`, `objects`, `vehicle`, `iot`, `blink`, or `gaze` is replaced with an empty array or a new default object.
 
-Negative numbers in `blink` and `gaze` mean "leave the component value". The sample file sets every one of those to `-1`.
+There is no reload key. `GazeSelector` copies `blink` and `gaze` in `Start`. Edit the file before Play.
 
-## Top-level fields
+Negative numbers in `blink` and `gaze` mean "leave the component value". The sample sets every one of them to `-1`, so Play uses the numbers saved on **Kamera**. Those are not all equal to the C# initializers. See [Scene values the JSON does not change](#scene-values-the-json-does-not-change).
 
-| Field | Used by | Sample / default |
-|---|---|---|
-| `ffmpegPath` | `FfmpegVideoSource` | `"ffmpeg"` |
-| `cameras` | `CameraMenu`, QR `camera` actions | Two entries, see below |
-| `vehicle` | `VehicleLinkBehaviour` | Enabled, `tcp:127.0.0.1:5760` |
-| `objects` | `ObjectCommandSender` | A UDP lamp and a camera QR |
-| `iot` | `IotHubBehaviour` | Enabled, port 4200 |
-| `blink` | `GazeSelector` copies values `>= 0` onto `BlinkDetector` | All `-1` |
-| `gaze` | `GazeSelector` copies `dwellBeforeBlink` and `rememberAfterLeave` when `>= 0` | All `-1` |
+## Sample file
 
-`GazeSelector` applies `blink` and `gaze` in `Start`. Edit the JSON before Play; there is no reload key.
+This is the committed `Assets/StreamingAssets/vr_command.json`:
+
+```json
+{
+    "ffmpegPath": "ffmpeg",
+    "cameras": [
+        {
+            "id": "rpi_kamera",
+            "name": "RPi kamerası (etukendk)",
+            "url": "tcp://etukendk:5000",
+            "format": "h264",
+            "hfov": 62,
+            "extraInputArgs": ""
+        },
+        {
+            "id": "rpi_kamera_udp",
+            "name": "RPi kamerası (UDP)",
+            "url": "udp://0.0.0.0:5000?overrun_nonfatal=1&fifo_size=50000",
+            "format": "h264",
+            "hfov": 62,
+            "extraInputArgs": ""
+        }
+    ],
+    "vehicle": {
+        "enabled": true,
+        "connection": "tcp:127.0.0.1:5760",
+        "takeoffAlt": 3,
+        "speed": 1,
+        "yawRate": 0.5,
+        "moveTime": 1,
+        "intentUdpPort": 14600
+    },
+    "objects": [
+        {
+            "qr": "masa_lambasi",
+            "name": "Masa lambası",
+            "type": "udp",
+            "host": "",
+            "port": 4210,
+            "command": "toggle"
+        },
+        {
+            "qr": "rpi_kamera",
+            "name": "RPi kamerası",
+            "type": "camera",
+            "host": "",
+            "port": 0,
+            "command": "rpi_kamera"
+        }
+    ],
+    "iot": {
+        "enabled": true,
+        "hubName": "bitirme-hub",
+        "mdns": true,
+        "port": 4200,
+        "sharedKey": "vrcmd-anahtar-degistir",
+        "requireKey": true,
+        "autoAccept": false,
+        "offlineFactor": 3,
+        "removeAfterSec": 300,
+        "devicesFile": "iot_devices.json"
+    },
+    "blink": { "shortMin": -1, "shortMax": -1, "doubleWindow": -1, "closedThreshold": -1, "openThreshold": -1 },
+    "gaze": { "dwellBeforeBlink": -1, "rememberAfterLeave": -1 }
+}
+```
 
 ## `cameras`
 
-Each `CameraEntry`:
+`CameraMenu` builds one HUD row per entry. `AppConfig.FindCamera` matches `id` with ordinal ignore-case. A QR object of type `camera` puts that id in `command`.
 
 | Field | Meaning |
 |---|---|
-| `id` | Lookup key. A QR action of type `camera` puts this id in `command`. Matching is case-insensitive. |
-| `name` | HUD label. The id is shown when the name is empty. |
-| `url` | FFmpeg input URL. The tooltip examples are `tcp://host:5000`, `udp://0.0.0.0:5000`, `rtsp://...`, and `http://.../stream.mjpg`. |
-| `format` | Passed as `ffmpeg -f`. Sample entries use `h264`. An empty string lets FFmpeg detect the format (the tooltip names RTSP and HTTP for that). |
-| `hfov` | Horizontal field of view in degrees, applied to the head-locked panel. The tooltip cites Raspberry Pi Camera Module v2 as 62, Module 3 as 66, and Module 3 Wide as 102. |
-| `extraInputArgs` | Inserted before `-i`. The tooltip example is `-rtsp_transport tcp`. |
+| `id` | Lookup key. |
+| `name` | HUD label. Empty falls back to `id`. |
+| `url` | FFmpeg input. Tooltip examples: `tcp://host:5000`, `udp://0.0.0.0:5000`, `rtsp://...`, `http://.../stream.mjpg`. |
+| `format` | Passed as `ffmpeg -f` when non-empty. The sample uses `h264`. Empty lets FFmpeg detect the format; the tooltip names RTSP and HTTP for that case. |
+| `hfov` | Degrees. `ShowRemote` uses this when it is greater than 1, otherwise 62. The tooltip cites Raspberry Pi Camera Module v2 as 62, Module 3 as 66, Module 3 Wide as 102. |
+| `extraInputArgs` | Inserted before `-i`. Tooltip example: `-rtsp_transport tcp`. |
 
-The committed entries are `rpi_kamera` (`tcp://etukendk:5000`, hfov 62) and `rpi_kamera_udp` (`udp://0.0.0.0:5000?overrun_nonfatal=1&fifo_size=50000`, hfov 62).
+`ffmpegPath` is the FFmpeg executable. `"ffmpeg"` or `"ffmpeg.exe"` means "search". Any other string is used only if that file exists. Search order is in [Getting started](getting-started.md#network-cameras).
 
 ## `vehicle`
 
-| Field | Meaning |
-|---|---|
-| `enabled` | When false, `VehicleLinkBehaviour` disables itself and records `araç bağlantısı kapalı`. |
-| `connection` | `tcp:host:port`, `udp:host:port`, `udpin:host:port` (listen), or `udpout:host:port` (send). The tooltip examples are `tcp:127.0.0.1:5760` (SITL), `udp:0.0.0.0:14550` (listen), and `udpout:100.x.x.x:14550`. An Inspector `connectionOverride` on `VehicleLinkBehaviour` replaces this string when it is non-empty. |
-| `takeoffAlt` | Metres, passed to `IntentExecutor` (sample 3). |
-| `speed` | Metres per second for forward/back/left/right/up/down (sample 1). |
-| `yawRate` | Radians per second for yaw intents (sample 0.5). |
-| `moveTime` | How long a motion intent keeps sending that velocity (sample 1 second). |
-| `intentUdpPort` | UDP port for external intent text. `0` leaves it closed. Sample value is 14600. The field tooltip describes this as a future external source such as EEG. |
+| Field | Sample | Meaning |
+|---|---|---|
+| `enabled` | true | False: `VehicleLinkBehaviour` sets `StartError` to `araç bağlantısı kapalı (vr_command.json → vehicle.enabled)` and disables itself. |
+| `connection` | `tcp:127.0.0.1:5760` | `tcp` connects out. `udp` and `udpin` listen. `udpout` sends. Tooltip examples: `tcp:127.0.0.1:5760` (SITL), `udp:0.0.0.0:14550` (listen), `udpout:100.x.x.x:14550`. A non-empty `connectionOverride` on the component replaces this. |
+| `takeoffAlt` | 3 | Metres, `MAV_CMD_NAV_TAKEOFF` altitude. |
+| `speed` | 1 | Metres per second for forward, back, left, right, up, down. |
+| `yawRate` | 0.5 | Radians per second for `yaw_left` / `yaw_right`. |
+| `moveTime` | 1 | Seconds a motion intent keeps sending that velocity. |
+| `intentUdpPort` | 14600 | Bind `0.0.0.0` on this UDP port. `0` leaves it closed. Tooltip text: a future external source such as EEG. |
 
 ## `objects`
 
-`ObjectCommandSender.Find` checks accepted IoT devices first (a device whose `qr` field equals the code). It then scans this array, case-insensitive on `qr`.
+`ObjectCommandSender.Find` first looks for an **accepted** IoT device whose `qr` field equals the code (ignore-case). It then scans this array the same way. The IoT match wins, and the action type becomes `iot` with `command` set to the device id.
 
 | Field | Meaning |
 |---|---|
-| `qr` | Exact QR payload. |
-| `name` | Text used in the toast. Falls back to `qr`. |
-| `type` | `udp`, `camera`, or `iot`. Anything else fails with `bilinmeyen nesne türü`. |
-| `host` | UDP only. Empty sends a broadcast to `255.255.255.255`. Otherwise an IPv4 address or a DNS name (the tooltip example is `esp32-lamba.local`). |
-| `port` | UDP destination port. Sample objects use 4210, which is also `IotProtocol.DefaultDevicePort`. |
-| `command` | UDP: the UTF-8 payload. `camera`: the camera `id`. `iot`: the device id to open. |
+| `qr` | Payload that must equal the decoded QR text. |
+| `name` | Toast text. Empty uses `qr`. |
+| `type` | `udp`, `camera`, or `iot`. Anything else returns `bilinmeyen nesne türü`. |
+| `host` | UDP only. Empty sends to `255.255.255.255`. Otherwise an IPv4 address, or a DNS name (tooltip example `esp32-lamba.local`) resolved to the first IPv4 address. |
+| `port` | UDP destination. The sample uses 4210, which is `IotProtocol.DefaultDevicePort`. |
+| `command` | UDP: UTF-8 payload. `camera`: camera `id`. `iot`: device id passed to `IotMenu.OpenDevice`. |
 
-The sample objects are QR `masa_lambasi` (UDP `toggle` on port 4210, empty host) and QR `rpi_kamera` (open camera `rpi_kamera`).
-
-A `udp` send waits up to one second for a reply datagram and enqueues it for `QrGazeSender` to show. A timeout reports that there was no reply.
+The sample QR `masa_lambasi` broadcasts the bytes of `toggle` to port 4210. The sample QR `rpi_kamera` opens camera id `rpi_kamera`. A UDP send listens for one second. A reply is queued for `QrGazeSender` to toast. A timeout toasts `cevap yok (ESP32 açık ve aynı ağda mı?)`.
 
 ## `iot`
 
 | Field | Sample | Meaning |
 |---|---|---|
-| `enabled` | true | When false, the runtime bootstrap does not create the hub. |
-| `hubName` | `bitirme-hub` | mDNS name. Devices resolve `<hubName>.local`. The tooltip says not to use the name `etuken`. |
-| `mdns` | true | Answer mDNS queries on UDP 5353. |
-| `port` | 4200 | Hub UDP port. The tooltip says this must match the device's `HUB_PORT`. |
-| `sharedKey` | `vrcmd-anahtar-degistir` | HMAC-SHA256 key. The tooltip says it must match the device's `IOT_KEY`. Replace the sample value. |
-| `requireKey` | true | Reject frames whose signature is `-` or which fail HMAC. The tooltip says `false` is for experiments only. |
-| `autoAccept` | false | When false, a registering device waits for **Kabul et**. The tooltip says `true` is for experiments only. |
-| `offlineFactor` | 3 | A device is offline after this many heartbeat intervals of silence. |
-| `removeAfterSec` | 300 | Drop a silent device from the live list after this many seconds. The tooltip says the approval decision is kept. |
-| `devicesFile` | `iot_devices.json` | Approval store. A relative path is under `StreamingAssets`. The file is created at runtime and is not committed. |
+| `enabled` | true | False: the after-scene bootstrap does not create the hub. |
+| `hubName` | `bitirme-hub` | mDNS host label. Devices look up `<hubName>.local`. The tooltip says the name `etuken` is a Linux hostname and should not be used. |
+| `mdns` | true | Listen on UDP 5353, group `224.0.0.251`. |
+| `port` | 4200 | Hub UDP port. Tooltip: match the device's `HUB_PORT`. |
+| `sharedKey` | `vrcmd-anahtar-degistir` | HMAC-SHA256 key. Tooltip: match the device's `IOT_KEY`. The committed value is a placeholder. |
+| `requireKey` | true | Drop frames signed with `-` or with a bad HMAC. Tooltip: `false` is for experiments. |
+| `autoAccept` | false | False: a new id is `Pending` until **Kabul et**. Tooltip: `true` is for experiments. |
+| `offlineFactor` | 3 | Mark offline after this many of the device's own heartbeat intervals of silence. |
+| `removeAfterSec` | 300 | Remove the live entry after this many seconds of silence. An accepted device is written to `devicesFile` first. |
+| `devicesFile` | `iot_devices.json` | Relative paths are under `StreamingAssets`. |
+
+The approval file is JSON written by `IotHub.SaveKnown`, with `_aciklama` and a `devices` array of `id`, `name`, `type`, `approval` (`accepted` or `rejected`), `firstSeen`, `lastSeen`, `lastIp`. It is created on the first accept or reject. It is not in git. The `_aciklama` string says to delete an entry if that device should be asked again. `IotHub.Forget` also removes an id from that file; no HUD button calls `Forget`.
+
+Message fields (`t`, `fw`, `hb`, `cmd`) are in [Systems](systems.md#iot-hub). They are not keys in `vr_command.json`.
 
 ## `blink` and `gaze`
 
-| JSON field | Component field | Inspector default |
-|---|---|---|
-| `blink.shortMin` / `shortMax` | `BlinkDetector.shortMin` / `shortMax` | 0.02 / 0.4 |
-| `blink.doubleWindow` | `BlinkDetector.doubleWindow` | 0.6 |
-| `blink.closedThreshold` / `openThreshold` | same names on `BlinkDetector` | 0.35 / 0.5 |
-| `gaze.dwellBeforeBlink` | `GazeSelector.dwellBeforeBlink` | 0.3 |
-| `gaze.rememberAfterLeave` | `GazeSelector.rememberAfterLeave` | 0.7 |
+`GazeSelector` applies a value only when it is `>= 0`.
 
-`minClosed`, `maxClosed`, `cooldown`, `longMin`, and `longMax` exist only on the `BlinkDetector` component. They are not in the JSON.
+| JSON field | Copied onto | Value saved on MainScene |
+|---|---|---|
+| `blink.shortMin` / `shortMax` | `BlinkDetector` | 0.02 / 0.4 |
+| `blink.doubleWindow` | `BlinkDetector` | 0.6 |
+| `blink.closedThreshold` / `openThreshold` | `BlinkDetector` | 0.35 / 0.5 |
+| `gaze.dwellBeforeBlink` | `GazeSelector` | 0.3 |
+| `gaze.rememberAfterLeave` | `GazeSelector` | 0.7 |
+
+`minClosed`, `maxClosed`, `cooldown`, `longMin`, and `longMax` are not in the JSON. On MainScene they are 0.4, 1.0, 0.5, 1.5, and 2.5.
+
+## Scene values the JSON does not change
+
+These are serialized on **Kamera** in `MainScene.unity`. The C# initializers differ; Play uses the scene.
+
+| Field | Scene | Script initializer |
+|---|---|---|
+| `BlinkDetector.longMin` / `longMax` | 1.5 / 2.5 | 2 / 4 |
+| `GazeOnCameraFeed.cropTop` / `cropBottom` | 0.25 / 0.25 | 0.15 / 0.15 |
+| `GazeOnCameraFeed.cropLeft` / `cropRight` | 0.15 / 0.15 | 0.08 / 0.08 |
+| `GazeOnCameraFeed.cameraHorizontalFov` | 70 | 100 |
+| `GazeOnCameraFeed.fisheyeScale` | 1.5 | 1 |
+| `QrGazeSender.forgetAfter` | 1 | 1.5 |
+| `QrGazeSender.gazeHoldTime` | 1.2 | 1.5 |
+
+`cameraHorizontalFov` sizes the **headset** flat panel. A network camera uses that entry's `hfov` instead.
