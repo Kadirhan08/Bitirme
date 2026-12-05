@@ -1,6 +1,8 @@
 # ViveProEye_OculomotorLab
 
-Unity **2022.3.32f1** project. The player product name is `ViveProEye_OculomotorLab` (company `MattBarb`, bundle `1.1`). The project name stored in Player Settings is `HTC_ViveProEye_Master`. Eye tracking goes through the HTC SRanipal scripts under `Assets/ViveSR/`.
+Unity **2022.3.32f1** project on the `documentation` branch. The player product name is `ViveProEye_OculomotorLab` (company `MattBarb`, bundle `1.1`). The project name stored in Player Settings is `HTC_ViveProEye_Master`. Eye tracking goes through the HTC SRanipal scripts under `Assets/ViveSR/`.
+
+GitHub's default branch is `main`. These pages do not describe `main`. That branch adds a root `README.md`, an `SDLI/` app, and a `kpi5_kamera` entry in `vr_command.json`. Clone with `-b documentation`, as in [Getting started](getting-started.md).
 
 On `Assets/Scenes/MainScene.unity` you look at a HUD button or a QR code and blink twice to select it. The same scene shows the headset camera, can switch to a network camera decoded by FFmpeg, sends a UDP command or opens an IoT panel for a QR code, and talks MAVLink to a vehicle using ArduCopter mode numbers. Three other scenes under `Assets/Ocular Detect Test/` run a timed sphere task and write eye samples to a text file.
 

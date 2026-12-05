@@ -72,7 +72,7 @@ The panel is placed on each game camera at `distance` 3 m (`followHead` is on). 
 
 When the dome is not active, `immersive` or `matchCameraFov` (both true in the scene) sizes the quad from `FeedHorizontalFov`: the remote entry's `hfov`, or `cameraHorizontalFov` (70 in the scene) for the headset. **I** toggles `immersive`. While it is true, `ImmersiveBackdrop` (a black inside-out sphere) is active on the game camera. The field tooltip describes this as black around the panel, with the panel matching the camera's field of view.
 
-The red gaze marker (`markerSize` 0.05) is shown when the gaze ray hits the panel. A deliberate, double, or long blink flashes it green (`blinkColor`) via `OnBlinkEvent`. `HasGaze` is true only for that hit. QR code positions use `GazePixel` from the hit's texture coordinate.
+The red gaze marker (`markerSize` 0.05) is shown when the gaze ray hits the panel. `OnBlink` is subscribed to `DeliberateBlink` only. It sets `flashUntil` for 0.5 s, and while that time remains the marker uses `blinkColor` (green). `DoubleBlink` and `LongBlink` are subscribed to `OnBlinkEvent`, which updates the held gaze and does not change the marker color. `LongBlink` also calls `OnLongBlink`, which can return to passthrough. `QrGazeSender` calls `Flash()` after a send, and `Flash` calls `OnBlink`, so a sent QR action turns the marker green as well. `HasGaze` is true only for that panel hit. QR code positions use `GazePixel` from the hit's texture coordinate.
 
 ## QR codes
 
@@ -126,7 +126,7 @@ Gaze commands, the Editor keyboard, and intent UDP all go through `VehicleLinkBe
 
 `Airborne` is set true on an accepted takeoff and false on an accepted land. `VehicleState` does not overwrite it for `Settle` seconds (3) after the last accept. After that, landed state `1` means on the ground and states `2`–`4` mean airborne. Any other landed state uses the arm flag.
 
-If the link has been seen, the vehicle is airborne, and no heartbeat arrives for `LinkTimeout` (1 s), the behaviour executes `Hover`.
+`VehicleLinkBehaviour` calls `LinkSeen` only while `Link.Connected` is true. `Connected` stays true for `HeartbeatTimeout` (3 s) after the last non-GCS heartbeat, and those frames keep refreshing `lastLink`. `CheckLinkLost` then waits until `now - lastLink > LinkTimeout` (1 s). Hover is requested about 4 s after that last heartbeat: 3 s while the link still counts as connected, then 1 s. It runs only when the vehicle is airborne and a link has been seen. The message is `bağlantı koptu: havada dur istendi`.
 
 Takeoff in `IntentExecutor`: wait until the mode name is `GUIDED` (`ModeTimeout` 5 s, `SetMode` retried once a second), then arm (`ArmTimeout` 120 s, retried every 2 s), then `Takeoff(takeoffAlt)`. It finishes when relative altitude exceeds 90% of that target, cancels if the vehicle disarms, and stops the phase if the altitude is still short after 30 s. While a motion intent is active, velocity is resent every 0.1 s; when `moveTime` ends it sends zeros. `Velocity` is `SET_POSITION_TARGET_LOCAL_NED` with arguments `(forward, right, down, yawRate)`. The up intent passes `-speed` as down; down passes `+speed`.
 
@@ -171,6 +171,6 @@ A device is marked offline when silence exceeds `offlineFactor` times its `hb` i
 
 ## Ocular tasks
 
-The three scenes under `Assets/Ocular Detect Test/` do not use the HUD, FFmpeg, MAVLink, or the IoT hub. Each `Task Manager` runs `SRanipal_Eye_Framework` (v2, callback on) and one task script. The script holds the camera at `(0, 0, -4)`, moves one sphere on the timer in [Getting started](getting-started.md#eye-test-scenes), and appends tab-separated samples to `<TaskName>.txt` while `start_printing` is true. At the end of the timeline it stops the log and exits Play mode, or quits a built player.
+The three scenes under `Assets/Ocular Detect Test/` do not use the HUD, FFmpeg, MAVLink, or the IoT hub. Each `Task Manager` runs `SRanipal_Eye_Framework` (v2, callback on) and one task script. The script holds the camera at `(0, 0, -4)`, moves one sphere on the timer in [Getting started](getting-started.md#eye-test-scenes), and appends tab-separated samples to `<TaskName>.txt` while `start_printing` is true. `StartDataRecord` runs at 3 s and `StopDataRecord` at 18 s. The scene value of `VergenceTask.z_amplitude` is 7. At the end of the timeline the task exits Play mode, or quits a built player.
 
 The task log does not include head pose. `FaceTracking`'s log does. Column names are the header literals in each `Data_txt` method.

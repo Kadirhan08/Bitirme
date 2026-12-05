@@ -108,7 +108,7 @@ From `Packages/manifest.json`:
 | `com.unity.timeline` | 1.7.6 |
 | `com.unity.visualscripting` | 1.9.4 |
 
-The rest of the manifest is Unity's built-in modules. `com.unity.inputsystem` is not listed.
+Also listed, and not built-in modules: `com.unity.collab-proxy` 2.10.0 and `com.unity.feature.development` 1.0.1. The remaining dependencies are Unity's built-in modules (`com.unity.modules.*`). `com.unity.inputsystem` is not listed.
 
 `Assets/XR/XRGeneralSettingsPerBuildTarget.asset` has one Standalone entry. Its loader list is `Assets/XR/Loaders/OpenXRLoader.asset`, and `m_InitManagerOnStart` is on. In `Assets/XR/Settings/OpenXR Package Settings.asset` the Standalone features with `m_enabled: 1` are **Eye Gaze Interaction Profile** and **HTC Vive Controller Profile**. Application scripts read gaze with SRanipal (`FaceTracking` calls `SRanipal_Eye_v2.GetGazeRay`). They do not call the OpenXR eye-gaze API.
 
@@ -124,7 +124,7 @@ The rest of the manifest is Unity's built-in modules. `com.unity.inputsystem` is
 | `wechat_qrcode/sr.prototxt` | Super-resolution network |
 | `wechat_qrcode/sr.caffemodel` | Super-resolution weights (Git LFS) |
 
-`iot_devices.json` is not committed. The hub writes it at runtime next to `vr_command.json` when `devicesFile` is the sample relative path.
+`iot_devices.json` is not committed. `.gitignore` does not mention it (the StreamingAssets rules there cover `aa/` only). The hub writes it at runtime next to `vr_command.json` when `devicesFile` is the sample relative path. A later commit of that folder would pick the file up.
 
 ## Native plugins and Git LFS
 

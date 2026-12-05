@@ -4,9 +4,11 @@
 
 DLLs, the WeChat `.caffemodel` files, and `blob.png` are Git LFS objects (`.gitattributes`).
 
+GitHub's default branch is `main`. A clone with no branch lands there. `main` has a root `README.md`, an `SDLI/` app, and an extra `kpi5_kamera` entry in `vr_command.json`. Those are not on `documentation`, which is the tree these pages describe.
+
 ```bash
 git lfs install
-git clone https://github.com/Kadirhan08/Bitirme.git
+git clone -b documentation https://github.com/Kadirhan08/Bitirme.git
 cd Bitirme
 git lfs pull
 ```
@@ -21,6 +23,8 @@ git lfs pull
 4. Press **Play**.
 
 On Play, `SRanipal_Eye_Framework` on **Face Tracking** starts eye v2 because the scene sets `EnableEyeVersion` to version 2. Success logs `[SRanipal] Initial Eye v2 success!`. If the runtime returns `NOT_SUPPORT_EYE_TRACKING`, the log is `[SRanipal] Current HMD do not support eye tracking!`. Any other failure logs `[SRanipal] Initial Eye v2:` plus the error code. **C** calls `SRanipal_Eye_v2.LaunchEyeCalibration()`.
+
+The repo ships the SRanipal scripts and Windows DLLs (`SRanipal.dll`, `ViveSR_Client.dll`, and the other files under `Assets/ViveSR/Plugins/`). It does not include an installer or setup steps for the HTC eye-tracking runtime. The headset picture uses OpenVR's tracked camera. The only camera-setup string in the project is the toast `Gözlük kamerası açılamadı (SteamVR → Ayarlar → Kamera)`, shown when passthrough has no texture. The repo does not include steps for installing Steam or SteamVR. FFmpeg is the one external tool the code names: the failure text in `FfmpegVideoSource` says `winget install Gyan.FFmpeg`, or a full path in `ffmpegPath`.
 
 `AppConfig` logs either `[AppConfig] vr_command.json: …` or a warning that the file is missing or unreadable. With the sample file that line reports 2 cameras, 2 objects, and the vehicle connection string.
 
@@ -101,11 +105,13 @@ Both eyes must fall below `closedThreshold` (0.35) to count as closed, and both 
 
 Open one of these scenes and press Play. The task script moves the sphere, writes a text file, then leaves Play mode in the Editor (`EditorApplication.isPlaying = false`) or calls `Application.Quit()` in a player. Each scene's `Task Manager` has `SRanipal_Eye_Framework` with the data callback and eye version 2 enabled. The task registers its callback only when `EnableEyeDataCallback` is true.
 
+All three call `StartDataRecord` at 3 s, in the same step that shows the sphere, and `StopDataRecord` at 18 s.
+
 | Scene | Script | Sphere |
 |---|---|---|
-| `Saccades_Task.unity` | `SaccadesTask` | Hidden until 3 s, then jumps at 3, 6, 9, 12, and 15 s through `(0,0,0)`, `(-1,1,0)`, `(1,1,0)`, `(1,-1,0)`, `(-1,-1,0)`. Recording stops at 18 s. |
-| `SmoothPursuits_Task.unity` | `SmoothPursuitsTask` | Appears at 3 s on `(0, 0, 3.5)`. From 6 s to 18 s, position is that point plus `(3, 0, 0) * sin(Time.time)`. |
-| `Vergence_Task.unity` | `VergenceTask` | Appears at 3 s on `(0, 0, 3.5)`. From 6 s to 18 s, Z is `3.5 + sin(Time.time * 1) * 2` (`z_frequency` 1, `z_amplitude` 2). |
+| `Saccades_Task.unity` | `SaccadesTask` | Hidden until 3 s. Recording starts at 3 s. The sphere then jumps at 3, 6, 9, 12, and 15 s through `(0,0,0)`, `(-1,1,0)`, `(1,1,0)`, `(1,-1,0)`, `(-1,-1,0)`. Recording stops at 18 s. |
+| `SmoothPursuits_Task.unity` | `SmoothPursuitsTask` | Appears at 3 s on `(0, 0, 3.5)`, which is when recording starts. From 6 s to 18 s, position is that point plus `(3, 0, 0) * sin(Time.time)`. Recording stops at 18 s. |
+| `Vergence_Task.unity` | `VergenceTask` | Appears at 3 s on `(0, 0, 3.5)`, which is when recording starts. From 6 s to 18 s, Z offset is `sin(Time.time * z_frequency) * z_amplitude`. The scene saves `z_amplitude` 7 and `z_frequency` 1. `Awake` only calls `SetInitialPose`, which sets the camera and `initial_pos` and does not assign `z_amplitude`. Recording stops at 18 s. |
 
 The task camera is held at `(0, 0, -4)`. Rows go to `SaccadesTask.txt`, `SmoothPursuitsTask.txt`, or `VergenceTask.txt` in the process working directory. Header and samples are both appended to that file. Columns are the header string in each script's `Data_txt`: Unity time, eye timestamp, frame, per-eye validity and openness, pupil diameter and sensor position, and per-eye plus combined gaze origin (mm) and direction.
 
@@ -114,6 +120,8 @@ These scenes are not in the Build Settings list. Building one means adding it th
 ## Player build
 
 `EditorBuildSettings` lists no scenes. Add `Assets/Scenes/MainScene.unity` in Build Settings before building, and add an eye-test scene only if that scene should be in the player. `StreamingAssets` is copied into the player; `AppConfig` reads `Application.streamingAssetsPath` + `vr_command.json`.
+
+Player settings that name a target use Standalone: the application id `com.MattBarb.ViveProEye-OculomotorLab`, the scripting define `OPENCVSHARP`, and the OpenXR loader. `platformArchitecture` in `ProjectSettings.asset` is empty, and the repo has no `EditorUserBuildSettings.asset`, so these files do not record an x86 or x64 selection or which desktop OS the Editor last targeted. The native plugins in the tree are Windows x64 DLLs (`Assets/Plugins/x86_64` and `Assets/ViveSR/Plugins`). There is no `.so` build of them.
 
 Editor-only vehicle keys do not run in a player. The gaze menu still submits the same intents.
 

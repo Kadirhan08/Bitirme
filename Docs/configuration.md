@@ -114,7 +114,7 @@ This is the committed `Assets/StreamingAssets/vr_command.json`:
 | `name` | Toast text. Empty uses `qr`. |
 | `type` | `udp`, `camera`, or `iot`. Anything else returns `bilinmeyen nesne türü`. |
 | `host` | UDP only. Empty sends to `255.255.255.255`. Otherwise an IPv4 address, or a DNS name (tooltip example `esp32-lamba.local`) resolved to the first IPv4 address. |
-| `port` | UDP destination. The sample uses 4210, which is `IotProtocol.DefaultDevicePort`. |
+| `port` | UDP destination for type `udp`. The sample object `masa_lambasi` uses 4210, which is `IotProtocol.DefaultDevicePort`. The sample camera object sets `port` to 0; a `camera` action does not read `port`. |
 | `command` | UDP: UTF-8 payload. `camera`: camera `id`. `iot`: device id passed to `IotMenu.OpenDevice`. |
 
 The sample QR `masa_lambasi` broadcasts the bytes of `toggle` to port 4210. The sample QR `rpi_kamera` opens camera id `rpi_kamera`. A UDP send listens for one second. A reply is queued for `QrGazeSender` to toast. A timeout toasts `cevap yok (ESP32 açık ve aynı ağda mı?)`.
@@ -132,7 +132,7 @@ The sample QR `masa_lambasi` broadcasts the bytes of `toggle` to port 4210. The 
 | `autoAccept` | false | False: a new id is `Pending` until **Kabul et**. Tooltip: `true` is for experiments. |
 | `offlineFactor` | 3 | Mark offline after this many of the device's own heartbeat intervals of silence. |
 | `removeAfterSec` | 300 | Remove the live entry after this many seconds of silence. An accepted device is written to `devicesFile` first. |
-| `devicesFile` | `iot_devices.json` | Relative paths are under `StreamingAssets`. |
+| `devicesFile` | `iot_devices.json` | Relative paths are under `StreamingAssets`. The file is not in the tree and is not listed in `.gitignore`. |
 
 The approval file is JSON written by `IotHub.SaveKnown`, with `_aciklama` and a `devices` array of `id`, `name`, `type`, `approval` (`accepted` or `rejected`), `firstSeen`, `lastSeen`, `lastIp`. It is created on the first accept or reject. It is not in git. The `_aciklama` string says to delete an entry if that device should be asked again. `IotHub.Forget` also removes an id from that file; no HUD button calls `Forget`.
 
