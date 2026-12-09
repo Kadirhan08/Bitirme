@@ -4,11 +4,9 @@
 
 DLLs, the WeChat `.caffemodel` files, and `blob.png` are Git LFS objects (`.gitattributes`).
 
-GitHub's default branch is `main`. A clone with no branch lands there. `main` has a root `README.md`, an `SDLI/` app, and an extra `kpi5_kamera` entry in `vr_command.json`. Those are not on `documentation`, which is the tree these pages describe.
-
 ```bash
 git lfs install
-git clone -b documentation https://github.com/Kadirhan08/Bitirme.git
+git clone https://github.com/hasanburakhan/Bitirme.git
 cd Bitirme
 git lfs pull
 ```
