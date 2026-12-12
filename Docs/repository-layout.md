@@ -16,8 +16,6 @@ Packages/manifest.json              Package versions
 ProjectSettings/                    Editor version, player, input, build scenes
 ```
 
-There is no root `README` on this branch, and there is no desktop or SDL project in this tree.
-
 ## Application scripts
 
 `Assets/Scripts/` is the code to change. `Assets/ViveSR/` and `Assets/Scripts/ThirdParty/OpenVR/` are vendor code.
